@@ -505,6 +505,21 @@ async function reconcileDeals() {
     }
   } catch (err) {
     console.warn('[reconcile deals] failed:', err.message);
+  }
+
+  // Deals deleted in Bigin: neither the webhook nor the modified-since poll ever
+  // sees them. Same lock as the poll, so the two never interleave.
+  try {
+    const { pruneDeletedDeals } = require('../../deals/services/dealPrune');
+    const r = await pruneDeletedDeals();
+    if (!r.skipped && r.deleted.length) {
+      console.log(
+        `[deal prune] ${r.deleted.length} deleted in Bigin removed — ` +
+          `${r.untagged} call(s) untagged, ${r.retagged} re-tagged`
+      );
+    }
+  } catch (err) {
+    console.warn('[deal prune] failed:', err.message);
   } finally {
     running.deals = false;
   }

@@ -33,6 +33,8 @@ const contactSchema = new mongoose.Schema(
 
     ownerName: { type: String, default: null },
     ownerEmail: { type: String, default: null, index: true },
+    // Bigin user id of the owner (see Deal.ownerId for why it is kept).
+    ownerId: { type: String, default: null },
 
     // Bigin's own timestamps — createdTime decides the MQL month.
     createdTime: { type: Date, default: null, index: true },

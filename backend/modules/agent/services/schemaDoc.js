@@ -137,6 +137,14 @@ const COLLECTIONS = {
       upScale: 'string | null — the course the lead was UPSOLD to. Non-null means an upsell happened.',
       installment:
         'number | null — the balance still OWED on a won deal. NOT the amount paid (paid = amount - installment). null means "never set", 0 means "paid off" — these are DIFFERENT and must not be collapsed.',
+      pitched:
+        'boolean | null — Bigin\'s "Pitched" checkbox: the rep has pitched a course to this lead. true = pitched, false = not pitched, null = never read (deals synced before the field existed). Count pitched deals with {pitched: true}; never treat null as false.',
+      pitchedDate:
+        'string YYYY-MM-DD | null — when the pitch happened. Set only when pitched is true. A calendar date compared as a STRING, like closingDate ("2026-12" prefixes work).',
+      courseCategory:
+        'string | null — Bigin\'s "Course Category" picklist: WHICH course was pitched ("F2F - Intermediate", "F2F - Foundation", "FS - 10", "FS - 11", "FS - 12", "Intermediate - Regular", …). Exact Bigin spelling; the picklist grows. Group on it for "what are we pitching".',
+      source:
+        '"webhook" | "poll" | "backfill" | "dashboard" — how the mirror MOST RECENTLY refreshed this deal. Every sync overwrites it, so "dashboard" only means the last write came from this dashboard\'s deal form; it does NOT identify deals created here (a later poll replaces it with "poll"). Never count "deals created from the dashboard" with it.',
       ownerEmail: 'string — the rep who owns the deal.',
       ownerName: 'string.',
       contactId: 'string — Bigin contact id.',

@@ -42,8 +42,24 @@ const dealSchema = new mongoose.Schema(
     // Absent from the webhook like the other custom fields, so fetched by deal id.
     installment: { type: Number, default: null },
 
+    // THE PITCH — three custom fields on the Bigin deal: a "Pitched" checkbox,
+    // the date it was pitched, and the "Course Category" picklist (F2F -
+    // Intermediate, FS - 10, …). Set from the dashboard's deal form or in Bigin.
+    // Their API names are resolved from Bigin's metadata by label (see
+    // modules/deals/services/dealFields.js). Absent from the webhook, like the
+    // other custom fields, so fetched by deal id.
+    //
+    // pitched is tri-state on purpose: null = never read, false = not pitched.
+    pitched: { type: Boolean, default: null, index: true },
+    pitchedDate: { type: String, default: null }, // YYYY-MM-DD, as Bigin stores dates
+    courseCategory: { type: String, default: null, index: true },
+
     ownerName: String,
     ownerEmail: { type: String, index: true },
+    // Bigin's user id for the owner. The deal form needs it to assign a new deal
+    // (Owner: {id}), and this token cannot read Bigin's /users — so the id is
+    // remembered from every record that carries it. Null on deals synced before.
+    ownerId: { type: String, default: null, index: true },
 
     contactId: { type: String, index: true },
     contactName: String,
@@ -102,8 +118,9 @@ const dealSchema = new mongoose.Schema(
     // Bigin's Created_Time — when the deal (our SQL) was opened. Null on deals
     // stored before this field existed; their mirror createdAt stands in.
     createdTime: { type: Date, default: null },
-    // How we learned about it: the Bigin webhook, or our reconcile poll.
-    source: { type: String, enum: ['webhook', 'poll', 'backfill'], default: 'poll' },
+    // How we learned about it: the Bigin webhook, our reconcile poll, or a deal
+    // created / edited from the dashboard's own form.
+    source: { type: String, enum: ['webhook', 'poll', 'backfill', 'dashboard'], default: 'poll' },
   },
   { timestamps: true }
 );

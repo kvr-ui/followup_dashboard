@@ -129,6 +129,24 @@ function repOwnsSomething(user, { tasks, deals, calls, contacts = [] }) {
   return calls.some((c) => lower(c.ownerEmail) === mine);
 }
 
+/**
+ * The Bigin contact this lead IS — what a new deal's Contact_Name points at.
+ * The mirrored contact first, then any deal's contact, then a Task's Who_Id.
+ */
+function biginContactIdOf({ contacts = [], deals = [], tasks = [] }) {
+  const contact = contacts.find((c) => c.zohoId);
+  if (contact) return String(contact.zohoId);
+  const deal = deals.find((d) => d.contactId);
+  if (deal) return String(deal.contactId);
+  for (const t of tasks) {
+    const who = bodiesOf(t)
+      .map((b) => b.Who_Id)
+      .find((w) => w && typeof w === 'object' && w.id);
+    if (who) return String(who.id);
+  }
+  return null;
+}
+
 /** No owner email on any Task, Deal, Call or Bigin contact — an unassigned lead. */
 function nobodyOwns({ tasks, deals, calls, contacts = [] }) {
   if (tasks.some((t) => taskOwnerEmails(t).length)) return false;
@@ -517,6 +535,9 @@ async function buildLeadProfile(phoneKey, user) {
         webLeads,
         metaLeads,
         deals,
+        // The Bigin contact a "+ Deal" from this page attaches to; null = no
+        // contact in Bigin yet, so the page cannot offer to create a deal.
+        biginContactId: biginContactIdOf({ contacts, deals, tasks }),
         calls,
         vsl: vsl || null,
         // null vsl means "never watched" only when the VSL cluster is wired up;
@@ -539,6 +560,11 @@ function mergeForms(webLeads, metaLeads) {
 
 module.exports = {
   buildLeadProfile,
+  // Shared with the deal form (modules/deals), so "may I add a deal here" and
+  // "may I open this lead" use the same ownership test.
+  repOwnsSomething,
+  biginContactIdOf,
+  PHONE_KEY_RE,
   buildHeader,
   buildTimeline,
   // Shared with the Leads list (leadList.js), so a row and its profile agree.

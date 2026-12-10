@@ -55,7 +55,18 @@ const SOURCES = {
     },
   ],
   deals: [
-    { contactPhoneKey: PK_ALL, ownerEmail: REP_B, ownerName: 'Rep B', outcome: 'open', modifiedTime: new Date('2026-09-11T00:00:00Z') },
+    {
+      contactPhoneKey: PK_ALL,
+      ownerEmail: REP_B,
+      ownerName: 'Rep B',
+      outcome: 'open',
+      pitched: true,
+      pitchedDate: '2026-09-05',
+      courseCategory: 'Final',
+      modifiedTime: new Date('2026-09-11T00:00:00Z'),
+    },
+    // A second, older pitch on the same lead — the row shows the latest date.
+    { contactPhoneKey: PK_ALL, ownerEmail: REP_B, pitched: true, pitchedDate: '2026-08-20', courseCategory: 'FS - 12', outcome: 'lost' },
     {
       contactPhoneKey: PK_WON,
       contactName: 'Winner',
@@ -104,7 +115,7 @@ check('a merged row takes the task name, owner and the deal state', () => {
   assert.strictEqual(r.ownerEmail, REP_A);
   assert.strictEqual(r.state, 'pipeline');
   assert.strictEqual(r.source, 'Web form');
-  assert.deepStrictEqual(r.counts, { tasks: 1, forms: 2, deals: 1 });
+  assert.deepStrictEqual(r.counts, { tasks: 1, forms: 2, deals: 2 });
 });
 
 check('next follow-up is the earliest OPEN due date', () => {
@@ -131,6 +142,72 @@ check('unassigned only when no task, deal or call owner exists', () => {
 });
 
 // ---- scope -----------------------------------------------------------------
+
+check('pitch rolls up per lead: any pitched deal, latest date, every course', () => {
+  const r = byKey(ROWS, PK_ALL);
+  assert.strictEqual(r.pitched, true);
+  assert.strictEqual(r.pitchedDate, '2026-09-05');
+  assert.deepStrictEqual(r.courses, ['Final', 'FS - 12']);
+  const w = byKey(ROWS, PK_WON);
+  assert.strictEqual(w.pitched, false);
+  assert.strictEqual(w.pitchedDate, null);
+  assert.deepStrictEqual(w.courses, []);
+  assert.strictEqual(byKey(ROWS, PK_FRESH).pitched, false); // no deals at all
+});
+
+check('pitched with no Pitched Date: the deal created day (IST) stands in, flagged', () => {
+  const { groupLeads: group } = require('../services/leadList');
+  const rows = group({
+    ...SOURCES,
+    deals: [
+      { contactPhoneKey: '9111111111', ownerEmail: REP_A, outcome: 'open', pitched: true, pitchedDate: null, createdTime: new Date('2026-11-30T20:00:00Z') },
+      // Same day as a real date on another deal: the real date wins the flag.
+      { contactPhoneKey: '9222222222', ownerEmail: REP_A, outcome: 'open', pitched: true, pitchedDate: null, createdTime: new Date('2026-12-02T05:00:00Z') },
+      { contactPhoneKey: '9222222222', ownerEmail: REP_A, outcome: 'open', pitched: true, pitchedDate: '2026-12-02' },
+    ],
+  });
+  const a = byKey(rows, '9111111111');
+  assert.strictEqual(a.pitchedDate, '2026-12-01', '30 Nov 20:00 UTC is 1 Dec in IST');
+  assert.strictEqual(a.pitchedDateAssumed, true);
+  assert.strictEqual(byKey(rows, '9222222222').pitchedDateAssumed, false);
+  // …and the Pitched-date filter finds it.
+  assert.ok(keys(selectRows(rows, { pitchedFrom: '2026-12-01', pitchedTo: '2026-12-01' }, ADMIN)).includes('9111111111'));
+});
+
+check('pitched filter: yes / no / junk ignored', () => {
+  assert.deepStrictEqual(keys(selectRows(ROWS, { pitched: 'yes' }, ADMIN)), [PK_ALL]);
+  const no = keys(selectRows(ROWS, { pitched: 'no' }, ADMIN));
+  assert.ok(!no.includes(PK_ALL) && no.includes(PK_WON) && no.includes(PK_FRESH));
+  assert.strictEqual(selectRows(ROWS, { pitched: 'maybe' }, ADMIN).total, selectRows(ROWS, {}, ADMIN).total);
+});
+
+check('pitched date range: inclusive, latest date, dateless leads excluded', () => {
+  assert.deepStrictEqual(keys(selectRows(ROWS, { pitchedFrom: '2026-09-05' }, ADMIN)), [PK_ALL]);
+  assert.deepStrictEqual(keys(selectRows(ROWS, { pitchedTo: '2026-09-05' }, ADMIN)), [PK_ALL]);
+  assert.deepStrictEqual(keys(selectRows(ROWS, { pitchedFrom: '2026-09-06' }, ADMIN)), []);
+  // Only the latest pitch date counts — the older 2026-08-20 pitch does not match.
+  assert.deepStrictEqual(keys(selectRows(ROWS, { pitchedFrom: '2026-08-01', pitchedTo: '2026-08-31' }, ADMIN)), []);
+  // A malformed date is ignored rather than filtering everything out.
+  assert.strictEqual(selectRows(ROWS, { pitchedFrom: 'yesterday' }, ADMIN).total, selectRows(ROWS, {}, ADMIN).total);
+});
+
+check('course filter: any of the lead\'s courses, or __none', () => {
+  assert.deepStrictEqual(keys(selectRows(ROWS, { course: 'FS - 12' }, ADMIN)), [PK_ALL]);
+  assert.deepStrictEqual(keys(selectRows(ROWS, { course: 'Final' }, ADMIN)), [PK_ALL]);
+  assert.deepStrictEqual(keys(selectRows(ROWS, { course: 'Intermediate - WB' }, ADMIN)), []);
+  assert.ok(!keys(selectRows(ROWS, { course: '__none' }, ADMIN)).includes(PK_ALL));
+});
+
+check('pitch facets count the scoped rows', () => {
+  const all = selectRows(ROWS, {}, ADMIN);
+  assert.strictEqual(all.facets.byPitched.yes, 1);
+  assert.strictEqual(all.facets.byPitched.yes + all.facets.byPitched.no, all.facets.total);
+  assert.deepStrictEqual(all.facets.courses, [{ name: 'Final', count: 1 }, { name: 'FS - 12', count: 1 }]);
+  assert.strictEqual(all.facets.noCourse, all.facets.total - 1);
+  // A rep who owns none of the pitched leads sees no pitch facets.
+  const a = selectRows(ROWS, {}, rep(REP_A));
+  assert.strictEqual(a.facets.byPitched.yes, a.rows.filter((r) => r.pitched).length);
+});
 
 check('admin sees every lead, with owner facets', () => {
   const res = selectRows(ROWS, {}, ADMIN);

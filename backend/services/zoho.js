@@ -135,9 +135,22 @@ async function zohoFetch(path, options = {}, attempt = 0) {
       await sleep(1500 * (attempt + 1));
       return zohoFetch(path, options, attempt + 1);
     }
-    throw new Error(json.message || `Zoho API error (${res.status})`);
+    throw new Error(zohoErrorMessage(json) || `Zoho API error (${res.status})`);
   }
   return json;
+}
+
+// A record write that Bigin rejects answers with no top-level `message`: the
+// reason sits per record in `data[0]`, with the offending field in
+// `details.api_name` ("INVALID_DATA — Stage"). Without this a bad picklist value
+// would surface as a bare "Zoho API error (400)".
+function zohoErrorMessage(json) {
+  if (!json) return null;
+  if (json.message) return json.message;
+  const row = Array.isArray(json.data) ? json.data[0] : null;
+  if (!row) return null;
+  const field = row.details && row.details.api_name;
+  return [row.message || row.code, field].filter(Boolean).join(' — ') || null;
 }
 
 async function updateTaskStatus(zohoId, status) {
@@ -242,8 +255,50 @@ async function apiGet(path) {
   }
 }
 
+// Insert (POST) or update (PUT) ONE record in a module and return its id.
+//
+// Bigin answers a record write per record: the HTTP status can be 2xx while
+// `data[0].code` says INVALID_DATA, so success is read from the row, not the
+// status. `record` is sent exactly as given — callers own the field names.
+async function writeRecord(module, method, record) {
+  if (!isConfigured()) return { ok: false, skipped: true };
+  try {
+    const json = await zohoFetch(`/${module}`, {
+      method,
+      body: JSON.stringify({ data: [record] }),
+    });
+    const row = json && Array.isArray(json.data) ? json.data[0] : null;
+    if (!row || row.code !== 'SUCCESS') {
+      return { ok: false, error: zohoErrorMessage(json) || 'Bigin did not accept the record' };
+    }
+    return { ok: true, id: String((row.details && row.details.id) || record.id || '') };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+}
+
+const createRecord = (module, record) => writeRecord(module, 'POST', record);
+
+// Delete ONE record. Used only by the opt-in round-trip check in
+// modules/deals/scripts/checkDealSetup.js, to remove the test deal it created.
+async function deleteRecord(module, id) {
+  if (!isConfigured()) return { ok: false, skipped: true };
+  try {
+    const json = await zohoFetch(`/${module}?ids=${encodeURIComponent(String(id))}`, { method: 'DELETE' });
+    const row = json && Array.isArray(json.data) ? json.data[0] : null;
+    if (!row || row.code !== 'SUCCESS') return { ok: false, error: zohoErrorMessage(json) || 'not deleted' };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+}
+const updateRecord = (module, id, fields) => writeRecord(module, 'PUT', { ...fields, id: String(id) });
+
 module.exports = {
   isConfigured,
+  createRecord,
+  updateRecord,
+  deleteRecord,
   // Exposed so the PhoneBridge client can authenticate recording downloads with the
   // same cached, single-flight token — a second refresh path would race this one and
   // trip Zoho's "Access Denied" rate block.

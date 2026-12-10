@@ -6,6 +6,7 @@ import AdPerformance from './components/AdPerformance';
 import Funnel from './components/Funnel';
 import Installments from './components/Installments';
 import Upsells from './components/Upsells';
+import Pitches from './components/Pitches';
 import Marketing from './components/Marketing';
 import Sources from './components/Sources';
 import VSLTracking from './components/VSLTracking';
@@ -26,7 +27,8 @@ import ApiDocs from './components/ApiDocs';
 // 403 and an empty screen. Every tab open to reps is hard-scoped to them
 // server-side: their own follow-ups, calls, score and payments; leads and the
 // funnel limited to their own plus unassigned; VSL rows matching follow-ups they
-// own. The API reference documents endpoints and serves no data.
+// own; pitches limited to the rep's own deals. The API reference documents
+// endpoints and serves no data.
 //
 // `legacy` is the tab's id from before modules existed (stored in fd_view), used
 // once to land a returning user on the same screen.
@@ -58,6 +60,13 @@ export const MODULES = [
       { id: 'installments', label: 'Installments', component: Installments, legacy: 'installments' },
       { id: 'upsells', label: 'Upsells', component: Upsells, legacy: 'upsells' },
     ],
+  },
+  {
+    // Admins see every rep's pitches; a rep only their own (scoped server-side).
+    id: 'pitches',
+    label: 'Pitches',
+    icon: 'pitches',
+    tabs: [{ id: 'overview', label: 'Pitches', repLabel: 'My pitches', component: Pitches }],
   },
   {
     id: 'marketing',

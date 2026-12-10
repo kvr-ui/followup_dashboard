@@ -41,6 +41,7 @@ const {
   dealAt,
 } = require('./leadProfile');
 const { FUNNEL_STAGES, SQL_MIN_CALL_SEC, funnelStage } = require('../../ads/services/leadState');
+const { pitchDay } = require('../../deals/services/pitchDay');
 
 const HAS_KEY = { $nin: [null, ''] };
 const STATES = ['won', 'lost', 'pipeline', 'followup', 'none'];
@@ -109,6 +110,12 @@ async function loadSources() {
         stage: 1,
         leadSource: 1,
         leadSourceKey: 1,
+        // The pitch (Bigin's Pitched / Pitched Date / Course Category) — rolled
+        // up per lead for the Pitched, Pitched-date and Course filters.
+        pitched: 1,
+        pitchedDate: 1,
+        createdTime: 1, // a pitch with no Pitched Date counts on this day
+        courseCategory: 1,
         modifiedTime: 1,
         createdAt: 1,
         updatedAt: 1,
@@ -161,6 +168,32 @@ function campaignOf(form, campaignNames) {
   return id ? campaignNames.get(id) || id : null;
 }
 
+/**
+ * A lead's pitch, rolled up from its deals (a lead can have several):
+ *   pitched      any deal is ticked Pitched
+ *   pitchedDate  the most recent pitch day among pitched deals (YYYY-MM-DD) —
+ *                Bigin's Pitched Date, or the deal's created day when the rep
+ *                left it blank (deals/services/pitchDay, shared with the
+ *                Pitches page)
+ *   pitchedDateAssumed  true when that latest day is such a created-day stand-in
+ *   courses      every Course Category on any of its deals, de-duplicated
+ */
+function pitchOf(deals) {
+  const pitchedDeals = deals.filter((d) => d.pitched === true);
+  let latest = null;
+  for (const d of pitchedDeals) {
+    const p = pitchDay(d);
+    // On a tie the real Pitched Date wins over a stand-in.
+    if (p.day && (!latest || p.day > latest.day || (p.day === latest.day && latest.assumed && !p.assumed))) latest = p;
+  }
+  return {
+    pitched: pitchedDeals.length > 0,
+    pitchedDate: latest ? latest.day : null,
+    pitchedDateAssumed: latest ? latest.assumed : false,
+    courses: [...new Set(deals.map((d) => d.courseCategory).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+  };
+}
+
 function buildRow(phoneKey, group, campaignNames) {
   const tasks = group.tasks.sort(newestFirst(taskAt));
   const deals = group.deals.sort(newestFirst(dealAt));
@@ -202,6 +235,7 @@ function buildRow(phoneKey, group, campaignNames) {
     source: SOURCE_LABELS[header.leadSource] || header.leadSource || null,
     campaign: campaignOf(forms[0], campaignNames),
     nextFollowUp: nextFollowUp(tasks),
+    ...pitchOf(deals),
     createdAt,
     lastActivity,
     unassigned: owners.size === 0,
@@ -313,6 +347,13 @@ function selectRows(allRows, query, user) {
   const unassigned = query.unassigned === '1' || query.unassigned === 'true';
   const from = dayEdge(query.from, false);
   const to = dayEdge(query.to, true);
+  const pitched = query.pitched === 'yes' || query.pitched === 'no' ? query.pitched : '';
+  // Pitch dates are calendar strings (YYYY-MM-DD, IST as Bigin stores them),
+  // so the range is a plain string compare — no timezone shifting.
+  const day = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '');
+  const pitchedFrom = day(query.pitchedFrom);
+  const pitchedTo = day(query.pitchedTo);
+  const course = String(query.course || ''); // a course, or '__none'
   const sort = SORTS.includes(query.sort) ? query.sort : 'lastActivity';
   const limit = Math.min(Math.max(parseInt(query.limit, 10) || 50, 1), MAX_LIMIT);
   const page = Math.max(parseInt(query.page, 10) || 1, 1);
@@ -325,12 +366,18 @@ function selectRows(allRows, query, user) {
   const sources = new Set();
   const byState = Object.fromEntries(STATES.map((s) => [s, 0]));
   const byStage = Object.fromEntries(FUNNEL_STAGES.map((s) => [s, 0]));
+  const byPitched = { yes: 0, no: 0 };
+  const courses = new Map(); // course -> leads
+  let noCourse = 0;
   let unassignedCount = 0;
   for (const r of scoped) {
     if (r.ownerEmail) owners.set(lower(r.ownerEmail), r.ownerName || r.ownerEmail);
     if (r.source) sources.add(r.source);
     byState[r.state] = (byState[r.state] || 0) + 1;
     byStage[r.stage] = (byStage[r.stage] || 0) + 1;
+    byPitched[r.pitched ? 'yes' : 'no'] += 1;
+    for (const c of r.courses || []) courses.set(c, (courses.get(c) || 0) + 1);
+    if (!r.courses || !r.courses.length) noCourse += 1;
     if (r.unassigned) unassignedCount += 1;
   }
 
@@ -340,6 +387,13 @@ function selectRows(allRows, query, user) {
     if (source && r.source !== source) return false;
     if (owner && !r._owners.has(owner)) return false;
     if (unassigned && !r.unassigned) return false;
+    if (pitched === 'yes' && !r.pitched) return false;
+    if (pitched === 'no' && r.pitched) return false;
+    // A pitched-date range only ever matches leads that HAVE a pitch date.
+    if (pitchedFrom && !(r.pitchedDate && r.pitchedDate >= pitchedFrom)) return false;
+    if (pitchedTo && !(r.pitchedDate && r.pitchedDate <= pitchedTo)) return false;
+    if (course === '__none' && r.courses && r.courses.length) return false;
+    if (course && course !== '__none' && !(r.courses || []).includes(course)) return false;
     if (from || to) {
       const at = r.createdAt ? new Date(r.createdAt).getTime() : null;
       if (at == null) return false;
@@ -370,6 +424,9 @@ function selectRows(allRows, query, user) {
       byState,
       byStage,
       unassigned: unassignedCount,
+      byPitched,
+      courses: [...courses].sort(([a], [b]) => a.localeCompare(b)).map(([name, count]) => ({ name, count })),
+      noCourse,
       sources: [...sources].sort(),
       owners: ownerFacet(owners, isAdmin),
     },

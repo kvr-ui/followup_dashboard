@@ -1,0 +1,590 @@
+/* ==========================================================================
+   Pitches tab (components/Pitches.jsx + components/pitches/*)
+   One filter row → headline numbers → who / what → rep × course → the deals.
+   Colour: one hue (the FOCAS navy) for every mark; ink for every number;
+   green / red only on deltas, and always with an arrow and a sign.
+   ========================================================================== */
+
+.pitches {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.pitches .section-card {
+  margin-bottom: 0;
+}
+.pitches .num,
+.pitches td.num,
+.pitches th.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Filter row ----------
+   Line 1: the date (presets, then a custom range) and the page actions.
+   Line 2: who and what. Both lines scope everything below. */
+.pt-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.pt-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.pt-row-filters {
+  justify-content: flex-start;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+.pt-range {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+.pt-toolbar label.pt-field {
+  /* Beat the global label style (stacked, upper-case). */
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  min-width: 0;
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: inherit;
+  font-weight: inherit;
+  color: inherit;
+}
+.pt-label {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.pt-presets.tabs {
+  margin: 0;
+  flex-wrap: wrap;
+}
+.pt-presets .tab {
+  white-space: nowrap;
+}
+.pt-dates {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pt-dash {
+  color: var(--muted);
+}
+.pt-toolbar input[type='date'],
+.pt-toolbar select {
+  height: 34px;
+  padding: 0 0.6rem;
+  font-size: 0.85rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+}
+.pt-toolbar select {
+  min-width: 11rem;
+  max-width: 16rem;
+}
+.pt-toolbar input[type='date'] {
+  width: 9.5rem;
+}
+.pt-toolbar input:focus-visible,
+.pt-toolbar select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-color: var(--accent);
+}
+.pt-clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  padding: 0 0.7rem;
+  border: none;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 0.85rem;
+  border-radius: var(--radius-sm);
+}
+.pt-clear:hover {
+  background: var(--surface-inset);
+  color: var(--ink);
+}
+.pt-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.pt-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+}
+.pt-icon-btn {
+  width: 34px;
+  justify-content: center;
+  padding: 0;
+}
+
+/* ---------- Quiet notes under the filter row ---------- */
+.pt-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: calc(-1 * var(--space-2));
+}
+.pt-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--ink-2);
+}
+.pt-note .icon {
+  flex: none;
+  color: var(--muted);
+}
+button.link {
+  background: none;
+  border: 0;
+  padding: 0;
+  height: auto;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+/* ---------- Refetch: hold the frame ---------- */
+.pt-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  transition: opacity 0.15s;
+}
+.pt-body.is-refreshing {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+/* ---------- Headline numbers ---------- */
+.pk-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-3);
+}
+.pk-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-3) var(--space-4) var(--space-3);
+  min-width: 0;
+}
+.pk-tile .pk-label {
+  order: -1;
+  margin: 0 0 4px;
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 0.8rem;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pk-tile .pk-value {
+  /* Proportional figures on a big standalone number. */
+  font-variant-numeric: normal;
+  font-size: 1.75rem;
+  font-weight: 600;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+}
+.pk-hero .pk-value {
+  font-size: 2.25rem;
+}
+.pk-sub {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--ink-2);
+}
+.pk-delta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+  font-size: 0.76rem;
+  color: var(--ink-2);
+}
+.pk-delta .icon {
+  flex: none;
+}
+.pk-delta-value {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.pk-delta-label {
+  color: var(--muted);
+}
+.pk-good .icon,
+.pk-good .pk-delta-value {
+  color: var(--green);
+}
+.pk-bad .icon,
+.pk-bad .pk-delta-value {
+  color: var(--red);
+}
+
+/* ---------- Who, then what ---------- */
+.pt-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* ---------- Rep table ---------- */
+.rt-table th,
+.rt-table td {
+  white-space: nowrap;
+}
+.rt-table th.rt-pitches,
+.rt-table td.rt-pitches {
+  width: 28%;
+  min-width: 10rem;
+}
+.rt-cell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.rt-count {
+  min-width: 2ch;
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.rt-track {
+  flex: 1;
+  height: 8px;
+  min-width: 3rem;
+  background: var(--surface-inset);
+  border-radius: 0 4px 4px 0;
+  overflow: hidden;
+}
+.rt-bar {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: 0 4px 4px 0;
+}
+.rt-table tr.rt-zero td {
+  color: var(--muted);
+}
+.rt-table tr.rt-zero .rt-name {
+  color: var(--ink-2);
+}
+.rt-table .rt-top {
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The row (or bar) a filter is pinned to. */
+table.data-table tr.selected td,
+table.data-table tr.selected th {
+  background: var(--accent-soft);
+}
+
+/* ---------- Course bars (ranked, one hue) ---------- */
+.cb-list {
+  display: flex;
+  flex-direction: column;
+}
+.cb-head,
+.cb-row {
+  display: grid;
+  grid-template-columns: minmax(7rem, 14rem) minmax(4rem, 1fr) 4rem 4rem 3.5rem;
+  align-items: center;
+  gap: var(--space-3);
+}
+.cb-head {
+  padding: 0 var(--space-2) 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-bottom: 1px solid var(--border);
+}
+.cb-row {
+  width: 100%;
+  min-height: 38px;
+  padding: 0 var(--space-2);
+  border: none;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.86rem;
+  text-align: left;
+  cursor: pointer;
+}
+.cb-row:last-child {
+  border-bottom: none;
+}
+.cb-row:hover {
+  background: var(--surface-2);
+}
+.cb-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.cb-row.is-on {
+  background: var(--accent-soft);
+}
+.cb-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cb-row.is-none .cb-name {
+  color: var(--ink-2);
+  font-style: italic;
+}
+.cb-track {
+  height: 10px;
+  background: var(--surface-inset);
+  border-radius: 0 4px 4px 0;
+  overflow: hidden;
+}
+.cb-bar {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  background: var(--accent);
+  border-radius: 0 4px 4px 0;
+}
+.cb-row.is-none .cb-bar {
+  background: var(--muted);
+}
+.cb-count {
+  font-weight: 600;
+}
+
+/* ---------- Pitched deals ---------- */
+.dt-table .dt-date {
+  white-space: nowrap;
+}
+.dt-assumed {
+  margin-top: 2px;
+  font-size: 0.74rem;
+  color: var(--amber);
+}
+.dt-table .dt-deal {
+  max-width: 18rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pt-pager {
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--border);
+}
+
+/* ---------- Empty slice ---------- */
+.pt-empty-actions {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-2);
+  padding-bottom: var(--space-5);
+}
+
+/* ---------- Rep × course grid (components/pitches/CourseMatrix.jsx) ----------
+   Any number of courses: the grid scrolls sideways inside its card (the
+   DataTable wrapper), the rep column stays pinned on the left and the Total
+   column on the right, so every figure stays next to whose it is. */
+table.pitch-matrix {
+  width: auto;
+  min-width: 100%;
+}
+table.pitch-matrix th,
+table.pitch-matrix td {
+  white-space: nowrap;
+}
+/* Course headers: fixed width, wrap onto two lines ("Intermediate - Regular"). */
+table.pitch-matrix th.pm-course {
+  width: 6.25rem;
+  min-width: 5.5rem;
+  max-width: 6.25rem;
+  white-space: normal;
+  line-height: 1.25;
+  vertical-align: bottom;
+  cursor: pointer;
+  /* Course names are data — shown as Bigin spells them, not in the small-caps
+     column style, which can't wrap "INTERMEDIATE" into 6rem. */
+  text-transform: none;
+  letter-spacing: normal;
+  overflow-wrap: break-word; /* never split a word: the column grows instead */
+}
+table.pitch-matrix th.pm-course span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+table.pitch-matrix th.pm-course:hover,
+table.pitch-matrix th.pm-on {
+  color: var(--accent);
+}
+table.pitch-matrix th.pm-on {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+/* Pinned columns. The header cells are sticky on top already; these add left /
+   right, and an opaque background so scrolled cells pass underneath. */
+table.pitch-matrix .pm-rep {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--surface);
+  text-align: left;
+  min-width: 8rem;
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 1px 0 0 var(--border);
+}
+table.pitch-matrix .pm-total {
+  position: sticky;
+  right: 0;
+  z-index: 2;
+  background: var(--surface);
+  box-shadow: -1px 0 0 var(--border);
+}
+table.pitch-matrix thead .pm-rep,
+table.pitch-matrix thead .pm-total {
+  z-index: 3;
+  background: var(--surface-2);
+}
+/* Rep names are row headers (<th scope="row">) for screen readers, but must
+   read as names, not as the small-caps column-header style. */
+table.pitch-matrix tbody th.pm-rep,
+table.pitch-matrix tfoot th.pm-rep {
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: inherit;
+  font-weight: 500;
+  color: var(--ink);
+  position: sticky;
+  top: auto;
+}
+table.pitch-matrix .pm-click {
+  cursor: pointer;
+}
+table.pitch-matrix .pm-click:hover {
+  color: var(--accent);
+}
+table.pitch-matrix tr.selected .pm-rep,
+table.pitch-matrix tr.selected .pm-total {
+  background: var(--accent-soft);
+}
+
+/* Heat: --heat is set per cell (8%–50%) from its count. */
+table.pitch-matrix td.pm-cell[style] {
+  background: color-mix(in srgb, var(--accent) var(--heat), var(--surface));
+  cursor: pointer;
+}
+table.pitch-matrix td.pm-cell[style]:hover {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+table.pitch-matrix tfoot td,
+table.pitch-matrix tfoot th {
+  border-top: 1px solid var(--border-strong);
+  background: var(--surface-2);
+}
+
+
+/* Shading key for the grid. */
+.pm-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.75rem;
+  color: var(--ink-2);
+}
+.pm-swatch {
+  width: 14px;
+  height: 10px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) var(--heat), var(--surface));
+}
+table.pitch-matrix td.pm-cell[tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* ---------- Small screens ---------- */
+@media (max-width: 760px) {
+  .pt-range,
+  .pt-dates {
+    width: 100%;
+  }
+  .pt-toolbar label.pt-field {
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+  .pt-dates input[type='date'] {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+  }
+  .pt-toolbar select {
+    flex: 1;
+    max-width: none;
+    min-width: 0;
+  }
+  .pk-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pk-hero {
+    grid-column: 1 / -1;
+  }
+  .cb-head,
+  .cb-row {
+    grid-template-columns: minmax(6rem, 1.2fr) minmax(3rem, 1fr) 2.5rem 3rem;
+  }
+  /* Phones: drop the Won column from the bars (it is in the deals table). */
+  .cb-head > :nth-child(5),
+  .cb-row > :nth-child(5) {
+    display: none;
+  }
+  table.pitch-matrix .pm-rep {
+    min-width: 6.5rem;
+    max-width: 8rem;
+  }
+  table.pitch-matrix th.pm-course {
+    width: 5.5rem;
+    min-width: 5rem;
+  }
+}

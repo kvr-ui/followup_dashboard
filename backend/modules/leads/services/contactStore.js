@@ -54,7 +54,7 @@ function fromBiginRecord(rec) {
   const phone = text(rec.Phone);
   const mobile = text(rec.Mobile);
   const owner = rec.Owner || {};
-  return {
+  const doc = {
     zohoId: String(rec.id),
     name,
     phone,
@@ -69,6 +69,10 @@ function fromBiginRecord(rec) {
     createdTime: toDate(rec.Created_Time),
     modifiedTime: toDate(rec.Modified_Time),
   };
+  // Only when Bigin sent it: a webhook body without the id must not blank a
+  // known one.
+  if (owner.id) doc.ownerId = String(owner.id);
+  return doc;
 }
 
 /**

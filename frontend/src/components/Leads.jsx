@@ -33,8 +33,32 @@ const EMPTY_FILTERS = {
   owner: '', // email, or '__unassigned'
   from: '',
   to: '',
+  pitched: '', // 'yes' | 'no'
+  pitchedFrom: '',
+  pitchedTo: '',
+  course: '', // a Course Category, or '__none'
   sort: 'lastActivity',
 };
+
+// The pitch rolled up from the lead's deals: the courses and the latest pitch date.
+function Pitch({ row }) {
+  if (!row.pitched && !row.courses?.length) return <span className="subtle">—</span>;
+  return (
+    <span>
+      {row.pitched ? <span className="badge">Pitched</span> : <span className="subtle">Not pitched</span>}
+      {row.pitchedDate && (
+        <div
+          className="subtle"
+          title={row.pitchedDateAssumed ? 'No Pitched Date in Bigin — the day the deal was created' : undefined}
+        >
+          {formatDay(row.pitchedDate)}
+          {row.pitchedDateAssumed && ' (deal created)'}
+        </div>
+      )}
+      {row.courses?.length > 0 && <div className="subtle">{row.courses.join(', ')}</div>}
+    </span>
+  );
+}
 
 function FollowUp({ value }) {
   const due = parseDueDate(value);
@@ -207,6 +231,42 @@ export default function Leads({ isAdmin }) {
           <input type="date" value={filters.to} onChange={set('to')} />
         </label>
         <label>
+          Pitched
+          <select value={filters.pitched} onChange={set('pitched')}>
+            <option value="">All</option>
+            <option value="yes">Yes ({facets?.byPitched?.yes ?? 0})</option>
+            <option value="no">No ({facets?.byPitched?.no ?? 0})</option>
+          </select>
+        </label>
+        <label>
+          Pitched from
+          <input type="date" value={filters.pitchedFrom} onChange={set('pitchedFrom')} />
+        </label>
+        <label>
+          to
+          <input type="date" value={filters.pitchedTo} onChange={set('pitchedTo')} />
+        </label>
+        <label>
+          Course category
+          <select value={filters.course} onChange={set('course')}>
+            <option value="">All</option>
+            <option value="__none">No course ({facets?.noCourse ?? 0})</option>
+            {/* The chosen course can vanish from the facets (its last deal deleted
+                or changed) — keep it listed so the select doesn't read "All"
+                while still filtering. */}
+            {filters.course &&
+              filters.course !== '__none' &&
+              !(facets?.courses || []).some((c) => c.name === filters.course) && (
+                <option value={filters.course}>{filters.course} (0)</option>
+              )}
+            {(facets?.courses || []).map((c) => (
+              <option key={c.name} value={c.name}>
+                {c.name} ({c.count})
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
           Sort
           <select value={filters.sort} onChange={set('sort')}>
             <option value="lastActivity">Last activity</option>
@@ -255,6 +315,7 @@ export default function Leads({ isAdmin }) {
               <th>Stage</th>
               <th>Owner</th>
               <th>Source</th>
+              <th>Pitch</th>
               <th>Next follow-up</th>
               <th>Created</th>
               <th>Last activity</th>
@@ -305,6 +366,9 @@ export default function Leads({ isAdmin }) {
                 <td>
                   {r.source || <span className="subtle">—</span>}
                   {r.campaign && <div className="subtle">{r.campaign}</div>}
+                </td>
+                <td>
+                  <Pitch row={r} />
                 </td>
                 <td>
                   <FollowUp value={r.nextFollowUp} />

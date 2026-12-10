@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import Login from './components/Login';
 import Dashboard from './components/Dashboard';
 import { api, getToken, setToken } from './api';
+import Toaster from './components/ui/Toaster';
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -28,6 +29,10 @@ export default function App() {
   }
 
   if (loading) return null;
-  if (!user) return <Login onLogin={setUser} />;
-  return <Dashboard user={user} onLogout={handleLogout} />;
+  return (
+    <>
+      {user ? <Dashboard user={user} onLogout={handleLogout} /> : <Login onLogin={setUser} />}
+      <Toaster />
+    </>
+  );
 }

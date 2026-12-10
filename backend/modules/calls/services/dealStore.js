@@ -5,6 +5,7 @@ const Call = require('../models/Call');
 const { phoneKey } = require('../../../utils/phone');
 const { canonicalSource, metaLeadId } = require('../../ads/services/leadSourceName');
 const env = require('../../../config/env');
+const { pitchApiNames } = require('../../deals/services/dealFields');
 
 const WON_STAGE = env.BIGIN_WON_STAGE;
 const LOST_STAGE = process.env.BIGIN_LOST_STAGE || 'Closed without Sale';
@@ -155,6 +156,37 @@ function cleanMoney(v) {
   return Number.isFinite(n) ? n : null;
 }
 
+/** Bigin checkbox -> true/false; null when the record never carried the field. */
+function cleanBool(v) {
+  if (v === undefined || v === null || v === '') return null;
+  if (typeof v === 'boolean') return v;
+  return /^(true|1|yes)$/i.test(String(v));
+}
+
+/** Bigin date -> "YYYY-MM-DD" or null. */
+function cleanDate(v) {
+  const m = /^(\d{4}-\d{2}-\d{2})/.exec(String(v || ''));
+  return m ? m[1] : null;
+}
+
+/**
+ * The three pitch fields off one Bigin record, by their resolved API names.
+ *
+ * null — not an object of nulls — when the record never carried the Pitched
+ * field (a webhook payload, or a record read that failed). The caller then
+ * writes NOTHING, so a transient Bigin failure can't erase a pitch a rep saved.
+ */
+function pitchFrom(rec, names) {
+  if (!rec || rec[names.pitched] === undefined) return null;
+  const course = rec[names.courseCategory];
+  return {
+    pitched: cleanBool(rec[names.pitched]),
+    pitchedDate: cleanDate(rec[names.pitchedDate]),
+    // Same "-None-" convention; a multi-select picklist arrives as an array.
+    courseCategory: cleanReason(Array.isArray(course) ? course.join(', ') : course),
+  };
+}
+
 /**
  * Fill in everything the webhook payload didn't carry.
  *
@@ -170,6 +202,8 @@ function cleanMoney(v) {
  *   - lost reason : LOST deals whose payload omitted the field
  *   - up-scale    : any deal whose payload omitted the field
  *   - installment : any deal whose payload omitted the field
+ *   - pitch       : any deal whose payload omitted the Pitched field
+ *                   (Pitched / Pitched Date / Course Category travel together)
  *
  * A closed deal needs the record for products regardless, so the others are
  * free — one API call either way.
@@ -185,6 +219,8 @@ async function hydrate(raw, outcome) {
   let upScale = cleanReason(raw.Up_Scale); // same "-None-" convention
   let installment = cleanMoney(raw.Installment); // currency, not a picklist
   let products = [];
+  const names = await pitchApiNames();
+  let pitch = pitchFrom(raw, names);
 
   // The poll path seeds the cache, so the webhook path usually pays nothing.
   if (email && ownerId) ownerCache.set(ownerId, { email, name });
@@ -199,10 +235,11 @@ async function hydrate(raw, outcome) {
   const needReason = outcome === 'lost' && raw.Reasons === undefined;
   const needUpScale = raw.Up_Scale === undefined;
   const needInstallment = raw.Installment === undefined;
+  const needPitch = raw[names.pitched] === undefined;
   const needOwner = !email;
   const needProducts = closed;
 
-  if ((needOwner || needReason || needUpScale || needInstallment || needProducts) && raw.id) {
+  if ((needOwner || needReason || needUpScale || needInstallment || needPitch || needProducts) && raw.id) {
     const rec = await fetchDealRecord(raw.id);
     if (rec) {
       if (needOwner && rec.Owner && rec.Owner.email) {
@@ -213,6 +250,7 @@ async function hydrate(raw, outcome) {
       if (needReason) reason = cleanReason(rec.Reasons);
       if (needUpScale) upScale = cleanReason(rec.Up_Scale);
       if (needInstallment) installment = cleanMoney(rec.Installment);
+      if (needPitch) pitch = pitchFrom(rec, names);
       if (needProducts) products = productsFromRecord(rec);
     }
   }
@@ -223,6 +261,7 @@ async function hydrate(raw, outcome) {
     products,
     upScale,
     installment,
+    pitch,
     // A won deal has no loss reason, whatever Bigin has lying in the field.
     lostReason: outcome === 'lost' ? reason : null,
   };
@@ -268,6 +307,10 @@ async function upsertDeal(raw, source = 'poll') {
   // would let one failed contact read erase an attribution — and this runs on
   // every stage change, so it would erase it repeatedly and invisibly.
   if (channel) Object.assign(doc, channel);
+  // Same rule for the pitch: unknown means "leave what we have".
+  if (extra.pitch) Object.assign(doc, extra.pitch);
+  // The owner's Bigin user id — kept so the deal form can assign new deals.
+  if (raw.Owner && raw.Owner.id) doc.ownerId = String(raw.Owner.id);
 
   const deal = await Deal.findOneAndUpdate({ zohoId: doc.zohoId }, doc, {
     upsert: true,
@@ -419,6 +462,7 @@ async function resyncOpenDeals({ dryRun = false, log = () => {} } = {}) {
 
 module.exports = {
   upsertDeal,
+  fetchDealRecord,
   fetchProducts,
   tagCallsForDeal,
   fetchDealsModifiedSince,

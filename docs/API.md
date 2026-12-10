@@ -1,4 +1,4 @@
-# FOCAS Sales Dashboard — API reference
+# Followup Dashboard — API reference
 
 <!-- GENERATED FILE. Edit frontend/src/apiDocs.js and run:
      node frontend/scripts/genApiDocs.mjs -->
@@ -44,6 +44,11 @@ Three access levels appear below, copied from the router that enforces each one:
 - [Leads](#leads)
   - `GET /api/leads-list` — One row per lead, filtered, sorted and paged server-side.
   - `GET /api/lead-profile/:phoneKey` — Everything about one lead: tasks, forms, deals, calls, VSL watch time, timeline.
+- [Deals (create & pitch)](#deals-create-pitch)
+  - `GET /api/deals/pitch-report` — The Pitches page: pitched deals rolled up per rep and per course, for a Pitched Date range.
+  - `GET /api/deals/form-options` — What the deal form offers: the pipeline, its stages and the Course Category options.
+  - `POST /api/deals` — Create a deal in the Sale pipeline for one lead.
+  - `PATCH /api/deals/:zohoId` — Edit the pitch on an existing deal. Send only the fields that change.
 - [Ask (data assistant)](#ask-data-assistant)
   - `GET /api/agent/status` — Whether the assistant is configured, which model, and the tools this user may use.
   - `POST /api/agent/chat` — Ask a question. Returns the answer plus the tools it used to get there.
@@ -515,6 +520,9 @@ Every person the dashboard knows about — anyone with a follow-up task, a web o
 | `owner` | email | Admin only — ignored for a rep. |
 | `unassigned` | 1 | Only leads with no task, deal or call owner. |
 | `from / to` | YYYY-MM-DD | Created date window, IST days, both inclusive. |
+| `pitched` | string | yes (any of the lead's deals is Pitched) \| no |
+| `pitchedFrom / pitchedTo` | YYYY-MM-DD | Latest pitch date window, both inclusive; leads without a pitch date never match. |
+| `course` | string | One of `facets.courses[].name` (matches any of the lead's deals), or `__none`. |
 | `sort` | string | lastActivity (default) \| created \| nextFollowUp \| name |
 | `page` | number | Default 1. |
 | `limit` | number | Default 50, capped at 200. |
@@ -554,13 +562,18 @@ const json = await res.json();
       "source": "Meta form",
       "campaign": "CA Inter — Aug",
       "nextFollowUp": "2026-09-26",
+      "pitched": true,
+      "pitchedDate": "2026-09-20",
+      "courses": [
+        "Intermediate - Regular"
+      ],
       "createdAt": "2026-08-11T06:12:44.101Z",
       "lastActivity": "2026-09-24T10:02:00.000Z",
       "unassigned": false,
       "counts": {
         "tasks": 1,
         "forms": 1,
-        "deals": 0
+        "deals": 1
       }
     }
   ],
@@ -574,6 +587,21 @@ const json = await res.json();
       "none": 119
     },
     "unassigned": 119,
+    "byPitched": {
+      "yes": 140,
+      "no": 672
+    },
+    "courses": [
+      {
+        "name": "Final",
+        "count": 22
+      },
+      {
+        "name": "Intermediate - Regular",
+        "count": 64
+      }
+    ],
+    "noCourse": 726,
     "sources": [
       "Meta Ads",
       "Meta form",
@@ -633,6 +661,302 @@ const json = await res.json();
 | `503` | A source failed, so the answer could not be trusted |
 
 Served by `backend/modules/leads/services/leadProfile.js`.
+
+---
+
+## Deals (create & pitch)
+
+Create a deal in Bigin's Sale pipeline from a lead's page, and record the pitch on it: the Pitched checkbox, the Pitched Date and the Course Category. Bigin is written FIRST; only after it accepts is the record read back into the dashboard's copy. Stages and Course Category options are read live from Bigin's metadata, and the three fields are found by their Bigin LABELS (pin with BIGIN_FIELD_PITCHED / _PITCHED_DATE / _COURSE_CATEGORY; the pipeline with BIGIN_DEAL_PIPELINE, default "Sale"). Reps: their own leads and deals only — an unassigned lead is NOT open for a deal. Admins: any lead; the deal goes to the lead's owner. Every write is logged as `[deals] created|pitch-updated` with who did it.
+
+### `GET /api/deals/pitch-report`
+
+**Any logged-in user.** The Pitches page: pitched deals rolled up per rep and per course, for a Pitched Date range.
+
+> Admins see every rep (each dashboard rep gets a row, zero included; ownerless deals roll up as Unassigned). A rep sees only deals they own — `owner` is pinned to them whatever is sent. A deal ticked Pitched with no Pitched Date counts only when no range is set; otherwise it is reported in `totals.undatedOutsideRange`. `options` come from the range alone.
+
+**Query parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `from / to` | YYYY-MM-DD | Pitched Date window, both inclusive. Omit both for all time. |
+| `owner` | email | Admin only: one rep, or `__unassigned`. Ignored for a rep. |
+| `course` | string | One Course Category, or `__none`. |
+
+**Request**
+
+```bash
+curl 'http://localhost:3000/api/deals/pitch-report?from=2026-12-01&to=2026-12-31' \
+  -H 'Authorization: Bearer <YOUR_TOKEN>'
+```
+
+```js
+const res = await fetch('/api/deals/pitch-report?from=2026-12-01&to=2026-12-31', {
+  headers: {
+    Authorization: `Bearer ${token}`,
+  },
+});
+const json = await res.json();
+```
+
+**Response** `200`
+
+```json
+{
+  "success": true,
+  "scope": "all",
+  "range": {
+    "from": "2026-12-01",
+    "to": "2026-12-31"
+  },
+  "totals": {
+    "pitches": 3,
+    "leads": 3,
+    "reps": 2,
+    "won": 1,
+    "lost": 1,
+    "open": 1,
+    "conversion": 33.3,
+    "undated": 0,
+    "undatedOutsideRange": 1
+  },
+  "byOwner": [
+    {
+      "ownerEmail": "veera@focasedu.com",
+      "ownerName": "Veera",
+      "pitches": 2,
+      "leads": 2,
+      "won": 1,
+      "lost": 0,
+      "open": 1,
+      "conversion": 50,
+      "courses": {
+        "FS - 11": 2
+      },
+      "noCourse": 0,
+      "lastPitchedDate": "2026-12-10"
+    }
+  ],
+  "courses": [
+    {
+      "course": "FS - 11",
+      "pitches": 2,
+      "leads": 2,
+      "won": 1,
+      "share": 66.7,
+      "conversion": 50
+    }
+  ],
+  "courseNames": [
+    "FS - 11"
+  ],
+  "options": {
+    "owners": [
+      {
+        "value": "veera@focasedu.com",
+        "label": "Veera"
+      }
+    ],
+    "courses": [
+      "FS - 11"
+    ]
+  },
+  "rows": [
+    {
+      "zohoId": "1190292000001359392",
+      "name": "Rahul S",
+      "contactName": "Rahul S",
+      "phoneKey": "9876543210",
+      "ownerName": "Veera",
+      "pitchedDate": "2026-12-10",
+      "courseCategory": "FS - 11",
+      "stage": "In Progress",
+      "outcome": "open",
+      "amount": 30000
+    }
+  ]
+}
+```
+
+**Errors**
+
+| Status | Message |
+| --- | --- |
+| `400` | A date is not YYYY-MM-DD, or "from" is after "to" |
+
+Served by `backend/modules/deals/services/pitchReport.js`.
+
+### `GET /api/deals/form-options`
+
+**Any logged-in user.** What the deal form offers: the pipeline, its stages and the Course Category options.
+
+> Cached for 10 minutes. A non-empty `missing` means Bigin lacks a field or the pipeline, and every save will be refused until it is fixed in Bigin.
+
+**Request**
+
+```bash
+curl 'http://localhost:3000/api/deals/form-options' \
+  -H 'Authorization: Bearer <YOUR_TOKEN>'
+```
+
+```js
+const res = await fetch('/api/deals/form-options', {
+  headers: {
+    Authorization: `Bearer ${token}`,
+  },
+});
+const json = await res.json();
+```
+
+**Response** `200`
+
+```json
+{
+  "success": true,
+  "pipeline": "Sale",
+  "stages": [
+    "New",
+    "Pitched",
+    "Closed with Sale"
+  ],
+  "courseCategories": [
+    "F2F - Intermediate",
+    "F2F - Foundation",
+    "FS - 10",
+    "FS - 11",
+    "FS - 12"
+  ],
+  "missing": []
+}
+```
+
+**Errors**
+
+| Status | Message |
+| --- | --- |
+| `503` | Bigin is not configured / its field metadata could not be read |
+
+Served by `backend/modules/deals/routes/deals.js`.
+
+### `POST /api/deals`
+
+**Any logged-in user.** Create a deal in the Sale pipeline for one lead.
+
+**Request body (JSON)**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `phoneKey` | string | The lead — exactly 10 digits. Its Bigin contact becomes Contact_Name. |
+| `dealName` | string | Required, ≤ 120 characters. |
+| `stage` | string | Required — one of form-options `stages`, exact spelling. |
+| `closingDate` | string | Optional YYYY-MM-DD. |
+| `amount` | number | Optional, ≥ 0 (rupees). |
+| `description` | string | Optional, ≤ 2000 characters. |
+| `pitched` | boolean | Optional, default false. |
+| `pitchedDate` | string | YYYY-MM-DD, not in the future. Required when pitched is true; dropped when false. |
+| `courseCategory` | string | Optional — one of form-options `courseCategories`. |
+
+**Request**
+
+```bash
+curl -X POST 'http://localhost:3000/api/deals' \
+  -H 'Authorization: Bearer <YOUR_TOKEN>' \
+  -H 'Content-Type: application/json' \
+  -d '{"phoneKey":"…","dealName":"…","stage":"…","closingDate":"…","amount":0,"description":"…","pitched":"…","pitchedDate":"…","courseCategory":"…"}'
+```
+
+```js
+const res = await fetch('/api/deals', {
+  method: 'POST',
+  headers: {
+    Authorization: `Bearer ${token}`,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({ … }),
+});
+const json = await res.json();
+```
+
+**Response** `200`
+
+```json
+{
+  "success": true,
+  "zohoId": "1190292000001400001",
+  "deal": "…the mirrored deal, or null if the read-back failed…"
+}
+```
+
+**Errors**
+
+| Status | Message |
+| --- | --- |
+| `400` | A field failed validation (the message names it) |
+| `403` | You can only add deals to your own leads |
+| `409` | The same deal was created moments ago, or a save for this lead is still running |
+| `422` | No Bigin contact for this lead / the rep's email is not an active Bigin user |
+| `500` | Bigin is missing a field or the Sale pipeline (the message names it) |
+| `502` | Bigin rejected the deal (Bigin's reason and field are passed through) |
+| `503` | Bigin not configured or unreachable |
+
+Served by `backend/modules/deals/services/dealWrite.js`.
+
+### `PATCH /api/deals/:zohoId`
+
+**Any logged-in user.** Edit the pitch on an existing deal. Send only the fields that change.
+
+> Only these three fields can be changed here; stage, amount etc. are edited in Bigin.
+
+**Request body (JSON)**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `pitched` | boolean | Optional. false also clears the Pitched Date. |
+| `pitchedDate` | string | Optional YYYY-MM-DD, not in the future. Only on a pitched deal. |
+| `courseCategory` | string \| null | Optional. null/"" clears it. The deal's current value is accepted even if Bigin retired it. |
+
+**Request**
+
+```bash
+curl -X PATCH 'http://localhost:3000/api/deals/:zohoId' \
+  -H 'Authorization: Bearer <YOUR_TOKEN>' \
+  -H 'Content-Type: application/json' \
+  -d '{"pitched":"…","pitchedDate":"…","courseCategory":"…"}'
+```
+
+```js
+const res = await fetch('/api/deals/:zohoId', {
+  method: 'PATCH',
+  headers: {
+    Authorization: `Bearer ${token}`,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({ … }),
+});
+const json = await res.json();
+```
+
+**Response** `200`
+
+```json
+{
+  "success": true,
+  "zohoId": "1190292000001400001",
+  "deal": "…the mirrored deal…"
+}
+```
+
+**Errors**
+
+| Status | Message |
+| --- | --- |
+| `400` | Nothing to update / invalid value / pitched without a date / a date without pitched |
+| `403` | You can only edit your own deals |
+| `404` | Deal not found |
+| `410` | The deal was deleted in Bigin — removed from the dashboard on the spot |
+| `502` | Bigin rejected the change |
+| `503` | Bigin not configured or unreachable |
+
+Served by `backend/modules/deals/services/dealWrite.js`.
 
 ---
 

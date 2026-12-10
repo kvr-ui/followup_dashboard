@@ -688,7 +688,7 @@ const TOOLS = [
     adminOnly: true,
     description:
       'The field API names on a Bigin module. This account carries custom fields (Lead_Source1, ' +
-      'Up_Scale, Installment, Task_Category, Reasons …), so check here before guessing a field ' +
+      'Up_Scale, Installment, Task_Category, Reasons, Pitched, Pitched Date, Course Category …), so check here before guessing a field ' +
       'name in a bigin_search criteria expression.',
     parameters: {
       type: 'object',

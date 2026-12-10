@@ -7,6 +7,7 @@ import LeadHeader, { BackButton } from './lead/LeadHeader';
 import LeadInfoPanel from './lead/LeadInfoPanel';
 import LeadTimeline from './lead/LeadTimeline';
 import LeadDeals from './lead/LeadDeals';
+import DealForm from './lead/DealForm';
 import LeadCalls from './lead/LeadCalls';
 import LeadForms from './lead/LeadForms';
 import LeadOlderTasks from './lead/LeadOlderTasks';
@@ -27,6 +28,8 @@ export default function LeadProfile({ phoneKey }) {
   const [error, setError] = useState(null); // { status, message }
   const [loading, setLoading] = useState(true);
   const [openCallId, setOpenCallId] = useState(null);
+  // The deal drawer: null = closed, { deal: null } = create, { deal } = edit pitch.
+  const [dealForm, setDealForm] = useState(null);
   // Which section tab is open. Back to the timeline whenever another lead opens.
   const [tab, setTab] = useState('timeline');
   useEffect(() => setTab('timeline'), [phoneKey]);
@@ -72,6 +75,7 @@ export default function LeadProfile({ phoneKey }) {
 
   useEffect(() => {
     setOpenCallId(null);
+    setDealForm(null);
     window.scrollTo(0, 0);
     load(true);
   }, [load]);
@@ -97,6 +101,15 @@ export default function LeadProfile({ phoneKey }) {
   const calls = data.calls || [];
   const timeline = data.timeline || [];
   const hasForms = webLeads.length > 0 || metaLeads.length > 0;
+  // Deals can be written only with Bigin wired up and a Bigin contact to attach
+  // to. The server re-checks ownership; this only decides what to offer.
+  const canWriteDeals = zohoSync && Boolean(data.biginContactId);
+  // Say why the buttons are missing instead of silently hiding them.
+  const dealWriteBlocked = !zohoSync
+    ? 'Bigin is not connected on this server, so deals can’t be added or edited here (and Pitched / Course category can’t be read).'
+    : !data.biginContactId
+      ? 'This lead has no contact in Bigin yet, so a deal can’t be attached to it.'
+      : null;
 
   // One tab per section that has data, in reading order. Clicking a tab shows
   // that section alone; the count sits on the tab.
@@ -107,11 +120,18 @@ export default function LeadProfile({ phoneKey }) {
       count: timeline.length,
       render: () => <LeadTimeline events={timeline} />,
     },
-    deals.length > 0 && {
+    (deals.length > 0 || canWriteDeals) && {
       id: 'deals',
       label: 'Deals',
       count: deals.length,
-      render: () => <LeadDeals deals={deals} />,
+      render: () => (
+        <LeadDeals
+          deals={deals}
+          onAdd={canWriteDeals ? () => setDealForm({ deal: null }) : undefined}
+          onEdit={canWriteDeals ? (deal) => setDealForm({ deal }) : undefined}
+          writeBlocked={dealWriteBlocked}
+        />
+      ),
     },
     calls.length > 0 && {
       id: 'calls',
@@ -194,6 +214,18 @@ export default function LeadProfile({ phoneKey }) {
       </div>
 
       {openCallId && <CallDetail callId={openCallId} onClose={() => setOpenCallId(null)} />}
+      {dealForm && (
+        <DealForm
+          deal={dealForm.deal}
+          phoneKey={phoneKey}
+          contactName={header.name}
+          onClose={() => setDealForm(null)}
+          onSaved={() => {
+            setTab('deals');
+            refetch();
+          }}
+        />
+      )}
     </div>
   );
 }

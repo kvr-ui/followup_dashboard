@@ -288,3 +288,72 @@ table.data-table th.num {
   border: none;
   border-radius: 0 0 var(--radius) var(--radius);
 }
+
+/* ---------- Toasts (src/toast.js, components/ui/Toaster.jsx) ---------- */
+.toaster {
+  position: fixed;
+  top: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000; /* above the drawer (100) */
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: min(440px, calc(100vw - 2rem));
+  pointer-events: none;
+}
+.toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.7rem 0.8rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  font-size: 0.9rem;
+  color: var(--ink);
+  animation: toast-in 0.18s ease;
+}
+@keyframes toast-in {
+  from {
+    transform: translateY(-8px);
+    opacity: 0;
+  }
+}
+.toast-icon {
+  flex: none;
+  width: 1.3rem;
+  height: 1.3rem;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #fff;
+}
+.toast-success { border-color: var(--green-soft); }
+.toast-success .toast-icon { background: var(--green); }
+.toast-error { border-color: var(--red-soft); background: #fffafa; }
+.toast-error .toast-icon { background: var(--red); }
+.toast-info .toast-icon { background: var(--accent); }
+.toast-msg {
+  flex: 1;
+  line-height: 1.4;
+  word-break: break-word;
+}
+.toast-close {
+  flex: none;
+  border: none;
+  background: transparent;
+  padding: 0 0.2rem;
+  font-size: 1.1rem;
+  line-height: 1;
+  color: var(--muted);
+}
+.toast-close:hover {
+  background: transparent;
+  color: var(--ink);
+}

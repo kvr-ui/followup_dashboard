@@ -19,6 +19,7 @@ const agentRoutes = require('./modules/agent/routes/agent'); // v2: ask-the-data
 const vslRoutes = require('./modules/vsl/routes/vsl'); // v2: VSL watch time (second, read-only Mongo cluster)
 const leadProfileRoutes = require('./modules/leads/routes/leadProfile'); // v2: one lead across every tab
 const leadListRoutes = require('./modules/leads/routes/leadList'); // every lead, one row per phone
+const dealRoutes = require('./modules/deals/routes/deals'); // create a deal in Bigin, edit its pitch
 
 const app = express();
 
@@ -68,6 +69,7 @@ app.use('/api/vsl', vslRoutes); // auth + role-based filtering (reps see their o
 // /api/leads/ — that prefix belongs to the unauthenticated ingest mounted above cors.
 app.use('/api/lead-profile', leadProfileRoutes);
 app.use('/api/leads-list', leadListRoutes); // auth + role-based filtering (reps: own + unassigned)
+app.use('/api/deals', dealRoutes); // auth; reps: own leads/deals, admins: any
 app.use('/webhook', callWebhookRoutes); // /webhook/call (TeleCMI), /webhook/deal (Bigin)
 app.use('/webhook', contactWebhookRoutes); // /webhook/contact (Bigin) — the Funnel's MQL list
 // Auth only, no admin gate: reps may ask about their own book. Access control is

@@ -4,9 +4,16 @@ import Section from '../ui/Section';
 import { Field, value } from '../Field';
 import { DEAL_OUTCOME } from './format';
 
-export default function LeadDeals({ deals }) {
+// `onAdd` / `onEdit` are passed only when this lead can be written to Bigin;
+// without them the section is read-only, as before.
+export default function LeadDeals({ deals, onAdd, onEdit, writeBlocked }) {
   return (
-    <Section title="Deals & installments">
+    <Section
+      title="Deals & installments"
+      actions={onAdd && <button onClick={onAdd}>+ Deal</button>}
+    >
+      {writeBlocked && <div className="hint">{writeBlocked}</div>}
+      {deals.length === 0 && <p className="subtle">No deals on this lead yet.</p>}
       <div className="lp-list">
         {deals.map((d) => {
           const outcome = DEAL_OUTCOME[d.outcome] || DEAL_OUTCOME.open;
@@ -20,12 +27,21 @@ export default function LeadDeals({ deals }) {
               <div className="lp-item-head">
                 <b>{d.name || 'Deal'}</b>
                 <span className={`badge ${outcome.cls}`}>{outcome.label}</span>
+                {onEdit && d.zohoId && (
+                  <button className="link-btn lp-deal-edit" onClick={() => onEdit(d)}>
+                    Edit pitch
+                  </button>
+                )}
               </div>
               <div className="fields lp-deal-grid">
                 <Field label="Stage">{value(d.stage)}</Field>
                 <Field label="Amount">{value(rupees(d.amount))}</Field>
                 <Field label="Closing date">{value(d.closingDate)}</Field>
                 <Field label="Owner">{value(d.ownerName || d.ownerEmail)}</Field>
+                <Field label="Pitched">
+                  {d.pitched ? `Yes${d.pitchedDate ? ` · ${d.pitchedDate}` : ''}` : value(d.pitched === false ? 'No' : null)}
+                </Field>
+                <Field label="Course category">{value(d.courseCategory)}</Field>
                 {products.length > 0 && <Field label="Products">{products.join(', ')}</Field>}
                 {d.upScale && (
                   <Field label="Upsell">

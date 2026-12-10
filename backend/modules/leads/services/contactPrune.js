@@ -16,7 +16,8 @@
 // A row created after the listing started is never deleted: the webhook can add
 // a contact the listing paged past.
 //
-// Only the Contact mirror is touched. Deals and calls stay — they are history.
+// Only the Contact mirror is touched. Calls stay — they are history. Deals
+// deleted in Bigin are removed separately (modules/deals/services/dealPrune).
 
 const Contact = require('../models/Contact');
 const { apiGet } = require('../../../services/zoho');

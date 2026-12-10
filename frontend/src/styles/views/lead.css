@@ -613,3 +613,63 @@
     gap: 0.05rem;
   }
 }
+
+/* ---------- Deal form (create deal / edit pitch drawer) ---------- */
+.lp-deal-edit {
+  margin-left: auto;
+}
+.deal-form-pipeline {
+  margin-bottom: 0.8rem;
+  font-size: 0.85rem;
+}
+.deal-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-bottom: 0.8rem;
+  min-width: 0;
+}
+.deal-field input,
+.deal-field select,
+.deal-field textarea {
+  width: 100%;
+}
+.deal-form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.8rem;
+}
+/* Overrides the global `label` (base.css: a stacked, uppercase field caption):
+   a checkbox sits BESIDE its text, like Bigin's own form. */
+.deal-check {
+  display: inline-flex;
+  flex-direction: row;
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 0.9rem;
+  color: var(--ink);
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.deal-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+}
+/* A field the rep must fix: red border + the reason under it. */
+.deal-field.has-error input,
+.deal-field.has-error select,
+.deal-field.has-error textarea {
+  border-color: var(--red);
+  box-shadow: 0 0 0 3px var(--red-soft);
+}
+.deal-field-error {
+  font-size: 0.8rem;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--red);
+}
