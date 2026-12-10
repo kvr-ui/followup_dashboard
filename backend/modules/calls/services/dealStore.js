@@ -468,6 +468,7 @@ module.exports = {
   fetchDealsModifiedSince,
   fetchOpenDealsWithContact,
   resyncOpenDeals,
+  pitchFrom,
   shouldTranscribe,
   outcomeOf,
   SCOPE,

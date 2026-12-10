@@ -423,6 +423,21 @@ async function nightlyOpenDealResync() {
   } finally {
     running.openDeals = false;
   }
+
+  // Pitched / Pitched Date / Course Category: the poll re-reads a deal only when
+  // it is modified, so a pitch the mirror missed would otherwise stay missing.
+  if (running.pitchSync) return;
+  running.pitchSync = true;
+  try {
+    const p = await require('../../deals/services/pitchSync').syncPitchFields();
+    if (!p.skipped && (p.changed.length || p.missing.length)) {
+      console.log(`[pitch sync] ${p.changed.length} deal(s) corrected, ${p.missing.length} added`);
+    }
+  } catch (err) {
+    console.warn('[pitch sync] failed:', err.message);
+  } finally {
+    running.pitchSync = false;
+  }
 }
 
 // The contact webhook comes through Zoho Flow, which drops deliveries (a whole
