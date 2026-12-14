@@ -90,7 +90,10 @@ function toMetaError(status, body) {
   if (code === 10 || (code !== null && code >= 200 && code <= 299)) {
     return new MetaPermissionError(message, { ...base, retryable: false });
   }
-  if (status >= 500) {
+  // Codes 1 / 2 ("An unknown error occurred" / "Your request encountered an
+  // intermittent error, please retry") and anything Meta flags is_transient
+  // are Meta-side hiccups, often sent with HTTP 400 — retry them like a 5xx.
+  if (status >= 500 || error.is_transient === true || code === 1 || code === 2) {
     return new MetaServerError(message, { ...base, retryable: true });
   }
   return new MetaValidationError(message, { ...base, retryable: false });

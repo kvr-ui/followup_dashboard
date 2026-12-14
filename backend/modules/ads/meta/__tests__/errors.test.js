@@ -32,6 +32,19 @@ describe('toMetaError classification', () => {
     assert.ok(toMetaError(403, { error: { code: 299 } }) instanceof MetaPermissionError);
   });
 
+  it("retries Meta's intermittent / transient errors even on a 400", () => {
+    for (const body of [
+      { error: { code: 2, message: 'Your request encountered an intermittent error, please retry at a later time' } },
+      { error: { code: 1, message: 'An unknown error occurred' } },
+      { error: { code: 100, is_transient: true } },
+    ]) {
+      const err = toMetaError(400, body);
+      assert.ok(err instanceof MetaServerError);
+      assert.equal(err.retryable, true);
+    }
+    assert.equal(toMetaError(400, { error: { code: 100 } }).retryable, false);
+  });
+
   it('maps 5xx to a retryable server error', () => {
     const err = toMetaError(503, {});
     assert.ok(err instanceof MetaServerError);
