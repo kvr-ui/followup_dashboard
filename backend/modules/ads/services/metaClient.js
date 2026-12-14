@@ -31,7 +31,9 @@ function accountIds() {
   const raw = process.env.META_AD_ACCOUNT_ID || '';
   const ids = raw
     .split(',')
-    .map((s) => s.trim().replace(/^act_/, ''))
+    // Hosting UIs (Coolify) keep quotes typed around a value as part of it, so
+    // `"111,222"` must still read as 111 and 222.
+    .map((s) => s.replace(/["'\s]/g, '').replace(/^act_/, ''))
     .filter(Boolean);
   return [...new Set(ids)];
 }
