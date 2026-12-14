@@ -672,3 +672,20 @@ table.data-table td.src-divider {
     grid-template-columns: 1fr;
   }
 }
+
+/* Campaign leads — the inline 500 / 1000 chooser beside the WATI button. */
+.cl-wati {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.cl-wati label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+/* Long CA status / campaign names must not stretch a select across the bar. */
+.cl-filters select {
+  max-width: 16rem;
+}
