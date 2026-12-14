@@ -44,6 +44,8 @@ const CONTACT_FIELDS = [
   // Meta campaign / ad set ids LeadChain writes into reused address fields — see metaId.
   'Mailing_Country',
   'Description',
+  // LeadChain's Meta lead id — see Contact.metaLeadId.
+  'leadchain2__Social_Lead_ID',
 ].join(',');
 
 /** A Bigin Contacts record (REST shape) -> our Contact fields. */
@@ -64,6 +66,7 @@ function fromBiginRecord(rec) {
     leadSource: text(rec.Lead_Source1),
     metaCampaignId: metaId(rec.Mailing_Country),
     metaAdsetId: metaId(rec.Description),
+    metaLeadId: metaId(rec.leadchain2__Social_Lead_ID),
     ownerName: text(owner.name),
     ownerEmail: text(owner.email) ? owner.email.trim().toLowerCase() : null,
     createdTime: toDate(rec.Created_Time),
@@ -102,6 +105,7 @@ function normalizeContactPayload(b) {
     Lead_Source1: pick('Lead_Source1', 'lead_source1', 'Lead_Source', 'lead_source', 'leadSource'),
     Mailing_Country: pick('Mailing_Country', 'mailing_country'),
     Description: pick('Description', 'description'),
+    leadchain2__Social_Lead_ID: pick('leadchain2__Social_Lead_ID', 'Social_Lead_ID', 'social_lead_id'),
     Created_Time: pick('Created_Time', 'created_time', 'createdTime'),
     Modified_Time: pick('Modified_Time', 'modified_time', 'modifiedTime'),
     Owner: b.Owner || {
@@ -115,6 +119,13 @@ function normalizeContactPayload(b) {
 async function upsertContact(fields, syncedBy) {
   const { zohoId, createdTime, ...rest } = fields;
   const update = { $set: { ...rest, syncedBy } };
+  // Bigin no longer carries the campaign (LeadChain stopped stamping it), so an
+  // empty value there must not wipe one filled from the Meta lead. A real stamp
+  // still wins, and marks the ids as LeadChain's again.
+  for (const k of ['metaCampaignId', 'metaAdsetId', 'metaLeadId']) {
+    if (update.$set[k] == null) delete update.$set[k];
+  }
+  if (update.$set.metaCampaignId) update.$set.metaCampaignFrom = null;
   // Created_Time decides the MQL month. A record without one (a thin webhook body
   // and no Bigin read) must not overwrite a known date; a brand-new one is stamped
   // "now" — the webhook fires on create, so that is the right month.

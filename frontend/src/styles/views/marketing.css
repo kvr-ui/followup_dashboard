@@ -445,3 +445,230 @@ table.data-table td.src-divider {
     gap: 0;
   }
 }
+
+/* Budget & Spend tab (BudgetSpend.jsx) */
+.budget-spend .stat-grid {
+  margin-bottom: var(--space-4, 1rem);
+}
+.budget-spend tr.bs-last-month td {
+  background: var(--accent-soft);
+}
+
+/* ---------- Lead journey: Meta lead -> Bigin ---------- */
+/* Two cards under the KPI row (components/marketing/LeadJourney.jsx). One accent
+   colour marks "reached Bigin / from Meta"; everything else is neutral grey, so
+   the eye goes to the figure that matters. */
+.mkt-group-label {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  font-weight: 600;
+  margin-bottom: var(--space-2);
+}
+.mkt-kpis {
+  margin-bottom: var(--space-4);
+}
+
+.lj-flow {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr auto 1fr;
+  gap: var(--space-3);
+  align-items: start;
+}
+.lj-arrow {
+  align-self: center;
+  color: var(--muted);
+  font-size: 1.4rem;
+}
+.lj-step {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--space-3) var(--space-4);
+}
+.lj-value {
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.lj-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--ink-2);
+}
+.lj-accent {
+  color: var(--accent);
+}
+.lj-accent-bg {
+  background: var(--accent);
+}
+.lj-other-bg {
+  background: var(--border-strong);
+}
+/* Categorical pair for the source split, validated (lightness band, CVD
+   separation, contrast) — the brand navy is too dark for a chart fill. */
+.lj-meta-bg {
+  background: #3a37c8;
+}
+.lj-google-bg {
+  background: #16a34a;
+}
+.lj-google {
+  color: #15803d;
+}
+.lj-muted {
+  color: var(--muted);
+}
+.lj-tag-note {
+  margin: var(--space-2) 0 0;
+}
+.lj-google-row {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr 1fr;
+  gap: var(--space-3);
+  align-items: stretch;
+}
+.lj-google-row .lj-arrow {
+  align-self: center;
+}
+.lj-meter {
+  height: 6px;
+  background: var(--surface-inset);
+  border-radius: 3px;
+  margin: var(--space-2) 0;
+  overflow: hidden;
+}
+.lj-meter span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--slate);
+}
+.lj-meter span.lj-accent-bg {
+  background: var(--accent);
+}
+.lj-explain {
+  font-size: 0.82rem;
+  color: var(--ink-2);
+  line-height: 1.45;
+}
+
+.lj-costs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+.lj-cost {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--space-3) var(--space-4);
+}
+.lj-cost-main {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.lj-cost-value {
+  font-size: 1.4rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.lj-cost-label {
+  font-weight: 600;
+  margin-bottom: var(--space-1);
+}
+
+.lj-total {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+.lj-split {
+  display: flex;
+  gap: 2px; /* surface gap between segments */
+  height: 14px;
+  margin: var(--space-2) 0;
+}
+.lj-split span {
+  min-width: 4px;
+}
+.lj-split span:first-child {
+  border-radius: 4px 0 0 4px;
+}
+.lj-split span:last-child {
+  border-radius: 0 4px 4px 0;
+}
+.lj-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  font-size: 0.85rem;
+  color: var(--ink-2);
+}
+.lj-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: 4px;
+  vertical-align: -1px;
+}
+.lj-legend b {
+  color: var(--ink);
+  margin-left: 4px;
+}
+
+.lj-why-title {
+  margin: var(--space-5) 0 var(--space-2);
+  font-size: 0.95rem;
+}
+.lj-why {
+  width: 100%;
+  max-width: 760px;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+.lj-why th,
+.lj-why td {
+  padding: 0.4rem 0.6rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+.lj-why th {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 600;
+}
+.lj-why .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  width: 130px;
+}
+.lj-why .lj-dash {
+  color: var(--muted);
+}
+.lj-why tfoot td {
+  font-weight: 700;
+  border-bottom: none;
+  border-top: 2px solid var(--border-strong);
+}
+
+@media (max-width: 900px) {
+  .lj-flow {
+    grid-template-columns: 1fr;
+  }
+  .lj-arrow {
+    transform: rotate(90deg);
+    justify-self: center;
+  }
+  .lj-costs,
+  .lj-google-row {
+    grid-template-columns: 1fr;
+  }
+}

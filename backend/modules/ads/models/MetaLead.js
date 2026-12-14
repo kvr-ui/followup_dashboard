@@ -14,7 +14,16 @@ const metaLeadSchema = new mongoose.Schema(
     createdTime: String,
     adId: String,
     formId: String,
+    // Only a campaign the ads sync knows (see syncLeads' keepIfKnown).
     campaignId: String,
+
+    // As Meta named them on the lead, kept for display — a lead outlives a
+    // renamed or deleted ad, and an ad set is not otherwise linked to a lead.
+    adName: String,
+    adsetId: String,
+    adsetName: String,
+    campaignName: String,
+    formName: String,
     fieldData: mongoose.Schema.Types.Mixed, // LeadFieldEntry[]
 
     // Last 10 digits of the phone found in fieldData — the indexed join key.

@@ -86,6 +86,13 @@ export default function Acquisition({ acq }) {
         <Field label="Campaign">
           <Campaign campaign={acq.campaign} />
         </Field>
+        {/* Meta reports these with the lead; a web lead has neither, so no row. */}
+        {acq.source === 'meta' && (
+          <>
+            <Field label="Ad set">{value(acq.adset && (acq.adset.name || acq.adset.id))}</Field>
+            <Field label="Ad">{value(acq.ad && (acq.ad.name || acq.ad.id))}</Field>
+          </>
+        )}
         <Field label="Captured">{acq.capturedAt ? formatDateTime(acq.capturedAt) : dash}</Field>
       </div>
 

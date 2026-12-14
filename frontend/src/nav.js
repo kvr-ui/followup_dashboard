@@ -8,6 +8,7 @@ import Installments from './components/Installments';
 import Upsells from './components/Upsells';
 import Pitches from './components/Pitches';
 import Marketing from './components/Marketing';
+import BudgetSpend from './components/BudgetSpend';
 import Sources from './components/Sources';
 import VSLTracking from './components/VSLTracking';
 import Analytics from './components/Analytics';
@@ -74,6 +75,7 @@ export const MODULES = [
     icon: 'marketing',
     tabs: [
       { id: 'campaigns', label: 'Campaigns', component: Marketing, adminOnly: true, legacy: 'marketing' },
+      { id: 'budget-spend', label: 'Budget & Spend', component: BudgetSpend, adminOnly: true },
       { id: 'sources', label: 'Sources', component: Sources, adminOnly: true, legacy: 'sources' },
       { id: 'ad-performance', label: 'Ad Performance', component: AdPerformance, adminOnly: true },
       { id: 'vsl', label: 'VSL Tracking', component: VSLTracking, legacy: 'vsl' },

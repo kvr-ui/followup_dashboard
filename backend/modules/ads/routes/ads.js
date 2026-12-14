@@ -28,6 +28,7 @@ const mongoose = require('mongoose');
 
 const MetaInsight = require('../models/MetaInsight');
 const MetaCampaign = require('../models/MetaCampaign');
+const MetaAdset = require('../models/MetaAdset');
 const MetaLead = require('../models/MetaLead');
 const WebLead = require('../models/WebLead');
 const AdSyncRun = require('../models/AdSyncRun');
@@ -44,6 +45,7 @@ const { DEAL_FIELDS, indexDeals } = require('../services/dealJoin');
 const { buildAdPerformance } = require('../services/adPerformance');
 const { buildUtmReport } = require('../services/utmReport');
 const capi = require('../services/capiSync');
+const { getLeadReach } = require('../services/leadReach');
 const { NAME_FIELDS, EMAIL_FIELDS, fieldValue } = require('../services/metaFields');
 const { rateLimit } = require('../middleware/rateLimit');
 const { authenticate, requireAdmin } = require('../../../middleware/auth');
@@ -80,6 +82,9 @@ const {
   BUDGET_UNITS,
 } = require('../services/adMetrics');
 
+
+const spendOverview = require('../services/spendOverview');
+const googleAds = require('../services/googleAds');
 
 const fail = (res, status, message) => res.status(status).json({ success: false, message });
 
@@ -149,11 +154,21 @@ router.get('/summary', async (req, res) => {
     const rows = await readMetrics({ level: 'campaign', ...rangeFilter(range) });
     const totals = rollUp(rows);
 
+    // Form vs website split of `leads`, and how many people reached Bigin.
+    // Secondary: if it fails, the headline totals above still go out.
+    let leadReach = null;
+    try {
+      leadReach = await getLeadReach(range, { rows, spend: totals.spend, leads: totals.leads });
+    } catch (err) {
+      console.error('[ads api] lead reach failed:', err.message);
+    }
+
     return res.json({
       success: true,
       data: {
         range,
         ...totals,
+        leadReach,
         insightRows: rows.length,
         level: 'campaign',
         units: SPEND_UNITS,
@@ -200,12 +215,27 @@ router.get('/campaigns', async (req, res) => {
       grouped.get(campaignId).push(row);
     }
 
-    const campaigns = await MetaCampaign.find({ _id: { $in: [...grouped.keys()] } }).lean();
+    const [campaigns, adsets] = await Promise.all([
+      MetaCampaign.find({ _id: { $in: [...grouped.keys()] } }).lean(),
+      // An ad-set-budget (ABO) campaign has no budget of its own; its active ad
+      // sets' budgets are what it runs on (spendOverview.budgetOf).
+      MetaAdset.find(
+        { campaignId: { $in: [...grouped.keys()] }, effectiveStatus: 'ACTIVE' },
+        { campaignId: 1, dailyBudget: 1, lifetimeBudget: 1 }
+      ).lean(),
+    ]);
     const byId = new Map(campaigns.map((c) => [String(c._id), c]));
+    const setsByCampaign = new Map();
+    for (const s of adsets) {
+      const k = String(s.campaignId);
+      if (!setsByCampaign.has(k)) setsByCampaign.set(k, []);
+      setsByCampaign.get(k).push(s);
+    }
 
     const data = [...grouped.entries()]
       .map(([campaignId, campaignRows]) => {
         const campaign = byId.get(campaignId);
+        const budget = campaign ? spendOverview.budgetOf(campaign, setsByCampaign.get(campaignId)) : null;
         return {
           campaignId,
           known: Boolean(campaign),
@@ -213,10 +243,11 @@ router.get('/campaigns', async (req, res) => {
           objective: (campaign && campaign.objective) || null,
           status: (campaign && campaign.status) || null,
           effectiveStatus: (campaign && campaign.effectiveStatus) || null,
+          accountId: (campaign && campaign.accountId) || null,
           // Paise. Not converted — see the file header.
-          dailyBudget: campaign && campaign.dailyBudget != null ? campaign.dailyBudget : null,
-          lifetimeBudget:
-            campaign && campaign.lifetimeBudget != null ? campaign.lifetimeBudget : null,
+          dailyBudget: budget ? budget.dailyBudget : null,
+          lifetimeBudget: budget ? budget.lifetimeBudget : null,
+          budgetLevel: budget ? budget.budgetLevel : null,
           ...rollUp(campaignRows),
           insightRows: campaignRows.length,
         };
@@ -234,6 +265,55 @@ router.get('/campaigns', async (req, res) => {
     });
   } catch (err) {
     return serverError(res, 'load campaign performance', err);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// GET /api/ads/running-campaigns — what is live now, and its budget
+// GET /api/ads/monthly-spend     — ad spend per month, per ad account
+// ---------------------------------------------------------------------------
+//
+// Admin-only like everything in this router (budgets and spend). Both read the
+// sync's mirror; see services/spendOverview.js.
+
+router.get('/running-campaigns', async (req, res) => {
+  try {
+    const data = await spendOverview.runningCampaigns();
+    return res.json({ success: true, data, units: { ...SPEND_UNITS, ...BUDGET_UNITS } });
+  } catch (err) {
+    return serverError(res, 'load running campaigns', err);
+  }
+});
+
+router.get('/monthly-spend', async (req, res) => {
+  const months = req.query.months == null ? 6 : Number(req.query.months);
+  if (!Number.isInteger(months) || months < 1 || months > 24) {
+    return fail(res, 400, 'months must be a whole number from 1 to 24');
+  }
+  try {
+    return res.json({ success: true, data: await spendOverview.monthlySpend(months) });
+  } catch (err) {
+    return serverError(res, 'load monthly spend', err);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// GET /api/ads/google-spend — Google Ads running campaigns + spend per month
+// ---------------------------------------------------------------------------
+//
+// Read live from Google (services/googleAds.js, cached 10 min). Always 200 with
+// { configured, error? } in data when Google is not set up or not reachable,
+// so the Meta half of Budget & Spend is never blocked by it.
+
+router.get('/google-spend', async (req, res) => {
+  const months = req.query.months == null ? 6 : Number(req.query.months);
+  if (!Number.isInteger(months) || months < 1 || months > 24) {
+    return fail(res, 400, 'months must be a whole number from 1 to 24');
+  }
+  try {
+    return res.json({ success: true, data: await googleAds.overview(months) });
+  } catch (err) {
+    return serverError(res, 'load Google Ads spend', err);
   }
 });
 

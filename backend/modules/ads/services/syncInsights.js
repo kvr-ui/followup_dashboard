@@ -48,7 +48,11 @@ function entityIdFor(level, insight) {
   if (level === 'ad') return insight.adId;
   if (level === 'adset') return insight.adsetId;
   if (level === 'campaign') return insight.campaignId;
-  return 'account';
+  // One row per ad account per day — several accounts are synced (see
+  // metaClient), and a shared "account" id would let them overwrite each other.
+  // Rows from before that keep the bare "account" id; the prune below removes
+  // them for every day that is re-synced, so no day is counted twice.
+  return insight.accountId ? `account:${insight.accountId}` : 'account';
 }
 
 /**
@@ -91,6 +95,7 @@ async function syncInsights(params) {
       rows.push({
         level,
         entityId: entityIdFor(level, i) || 'unknown',
+        accountId: i.accountId || null,
         dateStart: i.dateStart || day,
         dateStop: i.dateStop || day,
         campaignId: keepIfKnown(i.campaignId, knownCampaigns),
@@ -155,4 +160,4 @@ async function syncInsights(params) {
   return rows.length;
 }
 
-module.exports = { syncInsights, eachDay };
+module.exports = { syncInsights, eachDay, entityIdFor };

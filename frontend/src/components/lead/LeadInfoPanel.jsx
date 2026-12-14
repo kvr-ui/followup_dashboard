@@ -1,6 +1,7 @@
 import Section from '../ui/Section';
 import TaskActions from '../TaskActions';
 import Acquisition from '../Acquisition';
+import LeadCampaigns from './LeadCampaigns';
 import VslWatch from '../VslWatch';
 import { Field } from '../Field';
 import { shortDateTime } from './format';
@@ -27,6 +28,8 @@ export default function LeadInfoPanel({ data, stats, latestTask, zohoSync, onCha
 
       {/* Always shown: "never watched" and "VSL not connected" are both answers. */}
       {data.vsl ? <VslWatch vsl={data.vsl} /> : <VslEmpty configured={data.vslConfigured !== false} />}
+
+      <LeadCampaigns campaigns={data.campaigns} />
 
       {data.acquisition && <Acquisition acq={data.acquisition} />}
     </aside>

@@ -85,6 +85,11 @@ class MetaAdsConnector {
   getLeadForms(pageId) {
     return this.leads.getForms(pageId);
   }
+
+  /** @param {string} formId */
+  getLeadForm(formId) {
+    return this.leads.getForm(formId);
+  }
 }
 
 module.exports = { MetaAdsConnector };

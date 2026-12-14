@@ -183,7 +183,19 @@ const WEB_FIELDS = {
   resolvedBy: 1,
 };
 
-const META_FIELDS = { createdTime: 1, syncedAt: 1, adId: 1, formId: 1, campaignId: 1, fieldData: 1 };
+const META_FIELDS = {
+  createdTime: 1,
+  syncedAt: 1,
+  adId: 1,
+  adName: 1,
+  adsetId: 1,
+  adsetName: 1,
+  formId: 1,
+  formName: 1,
+  campaignId: 1,
+  campaignName: 1,
+  fieldData: 1,
+};
 
 /**
  * Read the one lead this Task is linked to.
@@ -258,18 +270,23 @@ function orNull(value) {
   return text === '' ? null : text;
 }
 
-async function campaignBlock(campaignId, resolvedBy) {
-  if (!campaignId) return null;
+async function campaignBlock(campaignId, resolvedBy, fallbackName) {
+  // A Meta lead whose campaign the ads sync never mirrored has no id here (see
+  // syncLeads' keepIfKnown) but still carries the name Meta sent with it.
+  if (!campaignId && !orNull(fallbackName)) return null;
   let name = null;
-  try {
-    name = (await campaignNames()).get(String(campaignId)) || null;
-  } catch (err) {
-    // A missing name is a cosmetic loss; the id is still the truth.
-    console.warn('[acquisition] campaign name lookup failed:', err.message);
+  if (campaignId) {
+    try {
+      name = (await campaignNames()).get(String(campaignId)) || null;
+    } catch (err) {
+      // A missing name is a cosmetic loss; the id is still the truth.
+      console.warn('[acquisition] campaign name lookup failed:', err.message);
+    }
   }
+  if (!name) name = orNull(fallbackName);
   // `resolvedBy` is not decoration: a campaign matched by normalised string is a
   // weaker claim than one Meta reported by id, and the panel has to say which.
-  return { id: String(campaignId), name, resolvedBy: resolvedBy || null };
+  return { id: campaignId ? String(campaignId) : null, name, resolvedBy: resolvedBy || null };
 }
 
 /**
@@ -292,20 +309,29 @@ async function buildAcquisition(task, options) {
   const campaignId = kind === 'meta' ? lead.campaignId : lead.resolvedCampaignId;
   // A Meta lead's campaign is not inferred from anything — Meta reported it with
   // the lead, so it is an 'id' match by definition, the strongest kind there is.
-  const resolvedBy = kind === 'meta' ? (campaignId ? 'id' : null) : lead.resolvedBy;
+  const resolvedBy = kind === 'meta' ? (campaignId || lead.campaignName ? 'id' : null) : lead.resolvedBy;
 
   const acquisition = {
     source: kind, // 'meta' | 'web'
     leadId: String(lead._id),
     // Whatever the capture recorded as the form: a web lead's form slug
-    // ("counseling-form"), or the Meta instant form's id.
-    formLabel: kind === 'meta' ? orNull(lead.formId) : orNull(lead.source),
+    // ("counseling-form"), or the Meta instant form's name (its id when the
+    // sync has not read the name yet).
+    formLabel: kind === 'meta' ? orNull(lead.formName) || orNull(lead.formId) : orNull(lead.source),
     formId: kind === 'meta' ? orNull(lead.formId) : null,
     adId: kind === 'meta' ? orNull(lead.adId) : null,
+    // Meta reports the ad set and ad with the lead; a web lead's are not known
+    // here, so both are null for it rather than guessed.
+    adset: kind === 'meta' && (lead.adsetId || lead.adsetName)
+      ? { id: orNull(lead.adsetId), name: orNull(lead.adsetName) }
+      : null,
+    ad: kind === 'meta' && (lead.adId || lead.adName)
+      ? { id: orNull(lead.adId), name: orNull(lead.adName) }
+      : null,
     // Often EARLIER than the Task's own receivedAt: the person filled the form
     // before Bigin created the follow-up.
     capturedAt,
-    campaign: await campaignBlock(campaignId, resolvedBy),
+    campaign: await campaignBlock(campaignId, resolvedBy, kind === 'meta' ? lead.campaignName : null),
     utm:
       kind === 'meta'
         ? // A Meta instant form never leaves the platform, so there is no landing

@@ -7,6 +7,7 @@ import DataTable from './ui/DataTable';
 import StatCard, { StatGrid } from './ui/StatCard';
 import EmptyState from './ui/EmptyState';
 import Icon from './ui/Icon';
+import LeadJourney from './marketing/LeadJourney';
 import {
   RESOLVED_BY,
   defaultRange,
@@ -168,6 +169,7 @@ export default function Marketing() {
   );
 
   const s = data && data.summary;
+  const reach = s && s.leadReach;
   const rec = data && data.reconciliation;
   const runs = (history && history.data) || [];
   const lastRun = runs[0];
@@ -193,22 +195,26 @@ export default function Marketing() {
 
       {data && (
         <>
+          <div className="mkt-group-label">Meta Ads, as Meta reports them</div>
           <div className="mkt-kpis">
             <StatGrid>
               <StatCard label="Spend" value={formatRupees(s.spend)} />
-              <StatCard label="Leads" value={formatCount(s.leads)} />
-              <StatCard label="Cost per lead" value={formatRupees(s.cpl)} />
+              <StatCard
+                label="Leads (Meta)"
+                value={formatCount(s.leads)}
+                hint={
+                  reach &&
+                  `${formatCount(reach.reported.form)} form · ${formatCount(reach.reported.website)} website`
+                }
+              />
+              <StatCard label="Cost per Meta lead" value={formatRupees(s.cpl)} />
               <StatCard label="Click-through rate" value={formatPct(s.ctr)} />
               <StatCard label="Impressions" value={formatCount(s.impressions)} />
               <StatCard label="Clicks" value={formatCount(s.clicks)} />
             </StatGrid>
           </div>
 
-          <p className="subtle mkt-note mkt-lead-note">
-            {formatDay(range.from)} – {formatDay(range.to)} · {formatCount(s.insightRows)}{' '}
-            campaign-level insight row(s). Leads are Meta&apos;s own <code>lead</code> result,
-            which is already deduplicated across form and pixel.
-          </p>
+          <LeadJourney reach={reach} spend={s.spend} cplMeta={s.cpl} range={range} />
 
           {/* ---------------- Campaign performance ---------------- */}
           <Section

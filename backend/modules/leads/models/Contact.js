@@ -30,6 +30,12 @@ const contactSchema = new mongoose.Schema(
     // (see contactStore.fromBiginRecord for which Bigin field carries which).
     metaCampaignId: { type: String, default: null, index: true },
     metaAdsetId: { type: String, default: null },
+    // Who set the two ids above: null = LeadChain's stamp in Bigin; 'meta-lead'
+    // = filled from the synced Meta lead (ads/services/contactCampaigns), after
+    // LeadChain stopped stamping on 2026-11-22.
+    metaCampaignFrom: { type: String, default: null },
+    // LeadChain's Social_Lead_ID — the Meta lead id behind this contact.
+    metaLeadId: { type: String, default: null, index: true },
 
     ownerName: { type: String, default: null },
     ownerEmail: { type: String, default: null, index: true },

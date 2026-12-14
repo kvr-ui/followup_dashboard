@@ -11,7 +11,10 @@ const { applyJsonTransform, syncedAtTimestamps, model } = require('./_shared');
 const metaInsightSchema = new mongoose.Schema(
   {
     level: { type: String, required: true }, // account | campaign | adset | ad
-    entityId: { type: String, required: true }, // id at that level ("account" for account-level)
+    // id at that level; account-level rows are "account:<ad account id>" (bare
+    // "account" on rows synced before several accounts were supported)
+    entityId: { type: String, required: true },
+    accountId: String, // the ad account the row came from
     dateStart: { type: String, required: true },
     dateStop: { type: String, required: true },
     campaignId: String,

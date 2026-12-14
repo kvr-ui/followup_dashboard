@@ -157,7 +157,7 @@ export default function LeadProfile({ phoneKey }) {
 
   return (
     <div className="lead-profile lp-fit" ref={pageRef}>
-      <LeadHeader header={header} phoneKey={phoneKey} />
+      <LeadHeader header={header} phoneKey={phoneKey} campaigns={data.campaigns} />
 
       {/* A refetch after an action failed: keep the page, say so. */}
       {error && (

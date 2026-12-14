@@ -15,8 +15,10 @@ export function BackButton() {
 }
 
 /** The record bar: back, who the lead is, their status, and how to reach them. */
-export default function LeadHeader({ header, phoneKey }) {
+export default function LeadHeader({ header, phoneKey, campaigns }) {
   const phone = header.phone || phoneKey;
+  // Came in through more than one campaign — see LeadCampaigns for the list.
+  const campaignCount = Array.isArray(campaigns) ? campaigns.length : 0;
   const state = LEAD_STATUS[header.state] ? header.state : 'none';
   const source = header.leadSource;
   const sourceLabel = SOURCE_LABELS[source];
@@ -38,6 +40,14 @@ export default function LeadHeader({ header, phoneKey }) {
                 {source}
               </span>
             ))}
+          {campaignCount > 1 && (
+            <span
+              className="badge badge-returning"
+              title="This lead submitted forms from more than one campaign — see Campaigns on the left."
+            >
+              Returning lead · {campaignCount} campaigns
+            </span>
+          )}
         </div>
         <div className="lp-header-meta">
           <span className="phone-row">

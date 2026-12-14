@@ -21,6 +21,7 @@ async function syncCampaigns() {
           update: {
             $set: {
               name: c.name,
+              accountId: c.accountId || null,
               objective: c.objective,
               status: c.status,
               effectiveStatus: c.effectiveStatus,

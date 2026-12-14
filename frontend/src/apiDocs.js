@@ -1065,6 +1065,108 @@ export const GROUPS = [
       },
       {
         method: 'GET',
+        path: '/api/ads/running-campaigns',
+        auth: ADMIN,
+        summary: 'Every campaign ACTIVE on Meta now, across all ad accounts, with its daily budget and recent spend.',
+        source: 'backend/modules/ads/routes/ads.js',
+        note:
+          'Budgets are paise, spend is rupees. An ad-set-budget campaign has no budget of its own, so its ' +
+          'active ad sets’ budgets are summed and `budgetLevel` is `adset`. A campaign whose ad sets are all ' +
+          'paused or finished has `delivering: false` and is left out of `totals.dailyBudget`. Spend is from ' +
+          'the ad sync, last 7 days and month to date (IST).',
+        response: {
+          success: true,
+          data: {
+            asOf: '2026-12-11',
+            accounts: [{ id: '1231717118050497', name: 'Focas Official Ad Account', currency: 'INR' }],
+            campaigns: [
+              {
+                campaignId: '120252554906290598',
+                name: 'Foundation x META Form Campaign 1311',
+                accountId: '1231717118050497',
+                accountName: 'Focas Official Ad Account',
+                objective: 'OUTCOME_LEADS',
+                dailyBudget: 300000,
+                lifetimeBudget: null,
+                budgetLevel: 'campaign',
+                activeAdsets: 1,
+                delivering: true,
+                spendLast7Days: 21599.5,
+                spendThisMonth: 38180.22,
+              },
+            ],
+            totals: { count: 11, delivering: 11, dailyBudget: 1840000, spendLast7Days: 94480.37, spendThisMonth: 133681.33 },
+          },
+          units: { spend: 'rupees', cpc: 'rupees', cpl: 'rupees', dailyBudget: 'paise', lifetimeBudget: 'paise' },
+        },
+      },
+      {
+        method: 'GET',
+        path: '/api/ads/monthly-spend',
+        auth: ADMIN,
+        summary: 'Ad spend per month for each ad account (Meta’s own account totals), newest month first.',
+        source: 'backend/modules/ads/routes/ads.js',
+        query: [['months', 'number', '1–24. Default 6. The current month is included, to date.']],
+        note:
+          '`lastMonth` is the previous calendar month (IST). Rows synced before several ad accounts were ' +
+          'supported appear under the `legacy` account. `dataFrom` is the earliest day the dashboard holds.',
+        response: {
+          success: true,
+          data: {
+            thisMonth: '2026-12',
+            lastMonth: { month: '2026-11', byAccount: { 1231717118050497: 248354.56, 4420525698261822: 108379.44 }, total: 407581.45, daysWithSpend: 30 },
+            months: [{ month: '2026-12', byAccount: { 1231717118050497: 123473.69 }, total: 164492.44, daysWithSpend: 11 }],
+            accounts: [{ id: '1231717118050497', name: 'Focas Official Ad Account', currency: 'INR' }],
+            dataFrom: '2026-06-26',
+            units: { spend: 'rupees' },
+          },
+        },
+        errors: [['400', 'months must be a whole number from 1 to 24']],
+      },
+      {
+        method: 'GET',
+        path: '/api/ads/google-spend',
+        auth: ADMIN,
+        summary: 'Google Ads: enabled campaigns with their daily budget and spend, plus spend per month — read live from Google.',
+        source: 'backend/modules/ads/services/googleAds.js',
+        query: [['months', 'number', '1–24. Default 6. The current month is included, to date.']],
+        note:
+          'Cached 10 minutes. Never fails because of Google: when it is not set up the answer is ' +
+          '`{ configured: false, missing: [...] }`, and when Google cannot be reached it is `{ configured: true, error }`. ' +
+          'A campaign is `delivering` when Google’s primary status is ELIGIBLE, LIMITED or LEARNING; only those count ' +
+          'in `totals.dailyBudget`, and a shared budget counts once. Budgets are paise, spend is rupees.',
+        response: {
+          success: true,
+          data: {
+            configured: true,
+            asOf: '2026-12-11',
+            account: { id: '6701725237', name: 'FOCAS Edu', currency: 'INR', timeZone: 'Asia/Calcutta' },
+            running: {
+              campaigns: [
+                {
+                  campaignId: '2178…',
+                  name: 'Search – CA Foundation',
+                  channel: 'Search',
+                  status: 'ELIGIBLE',
+                  statusReasons: [],
+                  delivering: true,
+                  dailyBudget: 150000,
+                  lifetimeBudget: null,
+                  sharedBudget: false,
+                  spendLast7Days: 6120.5,
+                  spendThisMonth: 9870.25,
+                },
+              ],
+              totals: { count: 1, delivering: 1, dailyBudget: 150000, spendLast7Days: 6120.5, spendThisMonth: 9870.25 },
+            },
+            monthly: { '2026-12': 9870.25, '2026-11': 41250.0 },
+            units: { dailyBudget: 'paise', lifetimeBudget: 'paise', spend: 'rupees' },
+          },
+        },
+        errors: [['400', 'months must be a whole number from 1 to 24']],
+      },
+      {
+        method: 'GET',
         path: '/api/ads/insights',
         auth: ADMIN,
         summary: 'The stored insight rows behind every number above — the "show me the receipts" endpoint.',

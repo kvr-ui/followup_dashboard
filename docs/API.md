@@ -74,6 +74,9 @@ Three access levels appear below, copied from the router that enforces each one:
 - [Marketing / Ads](#marketing-ads)
   - `GET /api/ads/summary` — Spend, impressions, clicks, CTR, CPC, leads and CPL for a date range.
   - `GET /api/ads/campaigns` — One row per campaign that spent anything in the range, with its metadata.
+  - `GET /api/ads/running-campaigns` — Every campaign ACTIVE on Meta now, across all ad accounts, with its daily budget and recent spend.
+  - `GET /api/ads/monthly-spend` — Ad spend per month for each ad account (Meta’s own account totals), newest month first.
+  - `GET /api/ads/google-spend` — Google Ads: enabled campaigns with their daily budget and spend, plus spend per month — read live from Google.
   - `GET /api/ads/insights` — The stored insight rows behind every number above — the "show me the receipts" endpoint.
   - `GET /api/ads/leads` — The Ad Leads tab: web-form and Meta lead-form submissions, with their attribution.
   - `GET /api/ads/sources` — The Sources tab: which lead source closed the deal, and the campaign behind it.
@@ -2048,6 +2051,16 @@ Everything behind the Marketing, Sources and Ad Leads tabs. ADMIN ONLY WITHOUT E
 
 > Scoped to CAMPAIGN-level insight rows. The mirror holds account-level rows for the same days too, so summing across levels would count every rupee twice.
 
+Also returns `leadReach` (null if it could not be computed):
+
+- `reported`: `{ total, form, website }`. Meta's `lead` result split into Instant Form submissions (`onsite_conversion.lead_grouped`) and website pixel Lead events (`offsite_conversion.fb_pixel_lead`, counted per firing).
+- `people`: `{ total, form, website }`. Unique phone numbers behind those leads, from MetaLead plus Meta-sourced WebLeads.
+- `bigin`: `{ total, new, existing, missing }`. How many of those people are Bigin contacts (`existing` = the contact was created before `from`).
+- `cplBigin`: spend ÷ `bigin.total`, in rupees, or null.
+- `biginContacts`: `{ total, fromMeta, other }`. Every Bigin contact created in the range (any source, by Created Time), and how many carry a Meta lead's phone.
+- `reconcile`: `{ both, duplicateContacts, googleContacts, otherSources, alreadyInBigin, createdAfter }`. Why the two counts differ: `biginContacts.total = both + duplicateContacts + googleContacts + otherSources` and `bigin.total = both + alreadyInBigin + createdAfter`.
+- `google`: `{ people, inBigin, missing, biginTags, spendConnected }`. Google Ads leads: landing-page leads with `utm_source=google…` or a Google click id (`gclid`/`gbraid`/`wbraid`) on the landing URL, excluding anyone already counted as Meta. `biginTags` is the Lead Source Bigin gave them (top 3). `biginContacts.fromGoogle` counts their contacts created in the range.
+
 **Query parameters**
 
 | Name | Type | Description |
@@ -2161,6 +2174,242 @@ const json = await res.json();
 ```
 
 Served by `backend/modules/ads/routes/ads.js`.
+
+### `GET /api/ads/running-campaigns`
+
+**Admin only.** Every campaign ACTIVE on Meta now, across all ad accounts, with its daily budget and recent spend.
+
+> Budgets are paise, spend is rupees. An ad-set-budget campaign has no budget of its own, so its active ad sets’ budgets are summed and `budgetLevel` is `adset`. A campaign whose ad sets are all paused or finished has `delivering: false` and is left out of `totals.dailyBudget`. Spend is from the ad sync, last 7 days and month to date (IST).
+
+**Request**
+
+```bash
+curl 'http://localhost:3000/api/ads/running-campaigns' \
+  -H 'Authorization: Bearer <YOUR_TOKEN>'
+```
+
+```js
+const res = await fetch('/api/ads/running-campaigns', {
+  headers: {
+    Authorization: `Bearer ${token}`,
+  },
+});
+const json = await res.json();
+```
+
+**Response** `200`
+
+```json
+{
+  "success": true,
+  "data": {
+    "asOf": "2026-12-11",
+    "accounts": [
+      {
+        "id": "1231717118050497",
+        "name": "Focas Official Ad Account",
+        "currency": "INR"
+      }
+    ],
+    "campaigns": [
+      {
+        "campaignId": "120252554906290598",
+        "name": "Foundation x META Form Campaign 1311",
+        "accountId": "1231717118050497",
+        "accountName": "Focas Official Ad Account",
+        "objective": "OUTCOME_LEADS",
+        "dailyBudget": 300000,
+        "lifetimeBudget": null,
+        "budgetLevel": "campaign",
+        "activeAdsets": 1,
+        "delivering": true,
+        "spendLast7Days": 21599.5,
+        "spendThisMonth": 38180.22
+      }
+    ],
+    "totals": {
+      "count": 11,
+      "delivering": 11,
+      "dailyBudget": 1840000,
+      "spendLast7Days": 94480.37,
+      "spendThisMonth": 133681.33
+    }
+  },
+  "units": {
+    "spend": "rupees",
+    "cpc": "rupees",
+    "cpl": "rupees",
+    "dailyBudget": "paise",
+    "lifetimeBudget": "paise"
+  }
+}
+```
+
+Served by `backend/modules/ads/routes/ads.js`.
+
+### `GET /api/ads/monthly-spend`
+
+**Admin only.** Ad spend per month for each ad account (Meta’s own account totals), newest month first.
+
+> `lastMonth` is the previous calendar month (IST). Rows synced before several ad accounts were supported appear under the `legacy` account. `dataFrom` is the earliest day the dashboard holds.
+
+**Query parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `months` | number | 1–24. Default 6. The current month is included, to date. |
+
+**Request**
+
+```bash
+curl 'http://localhost:3000/api/ads/monthly-spend' \
+  -H 'Authorization: Bearer <YOUR_TOKEN>'
+```
+
+```js
+const res = await fetch('/api/ads/monthly-spend', {
+  headers: {
+    Authorization: `Bearer ${token}`,
+  },
+});
+const json = await res.json();
+```
+
+**Response** `200`
+
+```json
+{
+  "success": true,
+  "data": {
+    "thisMonth": "2026-12",
+    "lastMonth": {
+      "month": "2026-11",
+      "byAccount": {
+        "1231717118050497": 248354.56,
+        "4420525698261822": 108379.44
+      },
+      "total": 407581.45,
+      "daysWithSpend": 30
+    },
+    "months": [
+      {
+        "month": "2026-12",
+        "byAccount": {
+          "1231717118050497": 123473.69
+        },
+        "total": 164492.44,
+        "daysWithSpend": 11
+      }
+    ],
+    "accounts": [
+      {
+        "id": "1231717118050497",
+        "name": "Focas Official Ad Account",
+        "currency": "INR"
+      }
+    ],
+    "dataFrom": "2026-06-26",
+    "units": {
+      "spend": "rupees"
+    }
+  }
+}
+```
+
+**Errors**
+
+| Status | Message |
+| --- | --- |
+| `400` | months must be a whole number from 1 to 24 |
+
+Served by `backend/modules/ads/routes/ads.js`.
+
+### `GET /api/ads/google-spend`
+
+**Admin only.** Google Ads: enabled campaigns with their daily budget and spend, plus spend per month — read live from Google.
+
+> Cached 10 minutes. Never fails because of Google: when it is not set up the answer is `{ configured: false, missing: [...] }`, and when Google cannot be reached it is `{ configured: true, error }`. A campaign is `delivering` when Google’s primary status is ELIGIBLE, LIMITED or LEARNING; only those count in `totals.dailyBudget`, and a shared budget counts once. Budgets are paise, spend is rupees.
+
+**Query parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `months` | number | 1–24. Default 6. The current month is included, to date. |
+
+**Request**
+
+```bash
+curl 'http://localhost:3000/api/ads/google-spend' \
+  -H 'Authorization: Bearer <YOUR_TOKEN>'
+```
+
+```js
+const res = await fetch('/api/ads/google-spend', {
+  headers: {
+    Authorization: `Bearer ${token}`,
+  },
+});
+const json = await res.json();
+```
+
+**Response** `200`
+
+```json
+{
+  "success": true,
+  "data": {
+    "configured": true,
+    "asOf": "2026-12-11",
+    "account": {
+      "id": "6701725237",
+      "name": "FOCAS Edu",
+      "currency": "INR",
+      "timeZone": "Asia/Calcutta"
+    },
+    "running": {
+      "campaigns": [
+        {
+          "campaignId": "2178…",
+          "name": "Search – CA Foundation",
+          "channel": "Search",
+          "status": "ELIGIBLE",
+          "statusReasons": [],
+          "delivering": true,
+          "dailyBudget": 150000,
+          "lifetimeBudget": null,
+          "sharedBudget": false,
+          "spendLast7Days": 6120.5,
+          "spendThisMonth": 9870.25
+        }
+      ],
+      "totals": {
+        "count": 1,
+        "delivering": 1,
+        "dailyBudget": 150000,
+        "spendLast7Days": 6120.5,
+        "spendThisMonth": 9870.25
+      }
+    },
+    "monthly": {
+      "2026-12": 9870.25,
+      "2026-11": 41250
+    },
+    "units": {
+      "dailyBudget": "paise",
+      "lifetimeBudget": "paise",
+      "spend": "rupees"
+    }
+  }
+}
+```
+
+**Errors**
+
+| Status | Message |
+| --- | --- |
+| `400` | months must be a whole number from 1 to 24 |
+
+Served by `backend/modules/ads/services/googleAds.js`.
 
 ### `GET /api/ads/insights`
 

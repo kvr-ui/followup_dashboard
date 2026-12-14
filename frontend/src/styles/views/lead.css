@@ -673,3 +673,28 @@
   letter-spacing: normal;
   color: var(--red);
 }
+
+/* Returning lead: the header badge and the Campaigns list (LeadCampaigns). */
+.badge-returning {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.lp-campaigns {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.lp-campaign-name {
+  font-weight: 500;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+.lp-campaign-latest {
+  font-size: 0.7rem;
+}

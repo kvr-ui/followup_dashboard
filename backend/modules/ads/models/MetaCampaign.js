@@ -11,6 +11,7 @@ const metaCampaignSchema = new mongoose.Schema(
   {
     _id: { type: String }, // Meta campaign id
     name: { type: String, required: true },
+    accountId: String, // the ad account that runs it (Official / Prepaid / KIT)
     objective: String,
     status: { type: String, required: true },
     effectiveStatus: String,

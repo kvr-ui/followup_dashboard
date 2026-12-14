@@ -81,7 +81,12 @@ export default function LeadForms({ webLeads, metaLeads }) {
               <div className="lp-item-head">
                 <span className="badge source-badge source-meta">Meta</span>
                 <span className="subtle">{shortDateTime(lead.createdTime || lead.syncedAt)}</span>
-                {lead.formId && <span className="subtle">form {lead.formId}</span>}
+                {(lead.formName || lead.formId) && (
+                  <span className="subtle" title={lead.formId ? `form ${lead.formId}` : undefined}>
+                    {lead.formName || `form ${lead.formId}`}
+                  </span>
+                )}
+                {lead.campaignName && <span className="subtle">· {lead.campaignName}</span>}
               </div>
               {rows.length ? <KeyValues rows={rows} /> : <p className="subtle">No answers recorded.</p>}
             </div>

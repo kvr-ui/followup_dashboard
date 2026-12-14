@@ -48,7 +48,11 @@ class MetaClient {
       if (value === undefined || value === null) continue;
       url.searchParams.set(key, String(value));
     }
-    url.searchParams.set('access_token', this.accessToken);
+    // A caller may pass its own `access_token` (e.g. a Page token for an edge the
+    // system-user token cannot read); otherwise the client's own token is used.
+    if (!url.searchParams.has('access_token')) {
+      url.searchParams.set('access_token', this.accessToken);
+    }
     return url.toString();
   }
 

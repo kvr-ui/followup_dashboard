@@ -134,6 +134,12 @@ export function presetRanges() {
     { label: 'Last 7 days', from: daysAgo(6), to: localIso(today) },
     { label: 'Last 30 days', from: daysAgo(29), to: localIso(today) },
     { label: 'This month', from: localIso(monthStart), to: localIso(today) },
+    // The previous calendar month — what Bigin's "Last Month" filter shows.
+    {
+      label: 'Last month',
+      from: localIso(new Date(today.getFullYear(), today.getMonth() - 1, 1)),
+      to: localIso(new Date(today.getFullYear(), today.getMonth(), 0)),
+    },
   ];
 }
 

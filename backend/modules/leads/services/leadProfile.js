@@ -544,10 +544,59 @@ async function buildLeadProfile(phoneKey, user) {
         // otherwise nobody can know, and the page says which.
         vslConfigured: vslConnection.isConfigured(),
         acquisition: acquisition || null,
+        // Every campaign they came in through; 2+ entries = a returning lead.
+        campaigns: campaignHistory(forms),
         timeline: buildTimeline({ tasks, webLeads, metaLeads, deals, calls }),
       },
     },
   };
+}
+
+/**
+ * Every distinct campaign this lead submitted a form from, newest first.
+ *
+ * A returning lead keeps each submission as its own record, so the history is
+ * already here — this only groups it. One entry per campaign:
+ *   { id, name, source: 'web'|'meta', firstAt, lastAt, forms }
+ * A web fill is keyed by its resolved Meta campaign when the resolver matched
+ * one (so it groups with a Meta form from the same campaign), else by its
+ * utm_campaign text. A form with no campaign at all (organic, untagged) is left
+ * out: it says nothing about which ad brought them back.
+ *
+ * @param {{kind:'web'|'meta', lead:object, at:Date|null}[]} forms mergeForms output
+ */
+function campaignHistory(forms) {
+  const byKey = new Map();
+  for (const { kind, lead, at: rawAt } of forms || []) {
+    if (!lead) continue;
+    // A web fill's createdAt is a Date; a Meta lead's createdTime is an ISO string.
+    const at = toDate(rawAt);
+    const id = kind === 'meta' ? lead.campaignId : lead.resolvedCampaignId;
+    const name = kind === 'meta' ? lead.campaignName : lead.utmCampaign;
+    const cleanId = id == null || id === '' ? null : String(id);
+    const cleanName = name == null || String(name).trim() === '' ? null : String(name).trim();
+    if (!cleanId && !cleanName) continue;
+
+    const key = cleanId ? `id:${cleanId}` : `name:${cleanName.toLowerCase()}`;
+    const atMs = at ? at.getTime() : null;
+    const entry = byKey.get(key);
+    if (!entry) {
+      byKey.set(key, { id: cleanId, name: cleanName, source: kind, firstAt: at || null, lastAt: at || null, forms: 1 });
+      continue;
+    }
+    entry.forms += 1;
+    if (!entry.name && cleanName) entry.name = cleanName;
+    if (atMs != null) {
+      if (!entry.lastAt || atMs > entry.lastAt.getTime()) {
+        entry.lastAt = at;
+        entry.source = kind;
+      }
+      if (!entry.firstAt || atMs < entry.firstAt.getTime()) entry.firstAt = at;
+    }
+  }
+  return [...byKey.values()].sort(
+    (a, b) => (b.lastAt ? b.lastAt.getTime() : 0) - (a.lastAt ? a.lastAt.getTime() : 0)
+  );
 }
 
 /** Both form collections as one newest-first list of { kind, lead }. */
@@ -569,6 +618,7 @@ module.exports = {
   buildTimeline,
   // Shared with the Leads list (leadList.js), so a row and its profile agree.
   mergeForms,
+  campaignHistory,
   bodiesOf,
   toDate, // utils/dates, re-exported so leadList and the profile agree
   lower,
