@@ -17,11 +17,25 @@ const usage = require('./apiUsage');
 const API_URL = 'https://api.sarvam.ai/v1/chat/completions';
 const API_KEY = process.env.SARVAM_API_KEY;
 // sarvam-105b is the only model the account can reach — sarvam-30b was deprecated and
-// now 400s on every request. Both are reasoning models and the starter tier hard-caps
-// output at 4096 tokens (8192 is rejected outright), so reasoning_effort:'low' in
-// gradeOne is what keeps 105b from spending that whole budget "thinking" and truncating
-// the JSON. Measured: a 24-min call lands at ~3.3k completion tokens, inside the cap.
+// now 400s on every request. The starter tier hard-caps output at 4096 tokens (8192 is
+// rejected outright), and the model's hidden "thinking" counts against that cap.
 const { SARVAM_MODEL: MODEL } = require('../../../config/env');
+
+// THINKING IS OFF BY DEFAULT, on purpose. sarvam-105b thinks by default and
+// reasoning_effort:'low' did NOT keep it inside the cap: on 14–15 Dec 2026, ~1,500 paid
+// requests produced 163 scores. Even 30-second calls failed, because the model spent all
+// 4096 tokens thinking and returned an empty answer. Sarvam documents `null` as "reasoning
+// off" — the rubric is anchored enough that the model does not need to deliberate.
+// Set SARVAM_REASONING_EFFORT=low|medium|high to turn thinking back on.
+const REASONING_EFFORT = ['low', 'medium', 'high'].includes(process.env.SARVAM_REASONING_EFFORT)
+  ? process.env.SARVAM_REASONING_EFFORT
+  : null;
+
+// Below this many transcript characters (~20 seconds of talk) there was no sales
+// conversation to grade. The model labels these not_gradeable anyway — 103 of the 163
+// scores bought on 14–15 Dec were exactly that — so label them here for free.
+// not_gradeable calls are excluded from every average (see callController).
+const MIN_GRADEABLE_CHARS = Number(process.env.GRADE_MIN_TRANSCRIPT_CHARS || 300);
 
 // A won call that fails this many times stops being retried (usually a transcript too
 // long to fit the token budget). It stays ungraded rather than costing credits forever.
@@ -395,7 +409,7 @@ async function reaskJson(raw) {
         ],
         max_tokens: 4096,
         temperature: 0,
-        reasoning_effort: 'low',
+        reasoning_effort: REASONING_EFFORT,
       }),
     });
     const json = await res.json();
@@ -435,12 +449,12 @@ async function gradeOne(call) {
               `TRANSCRIPT:\n${transcriptText(call, transcriptBudget(call))}`,
           },
         ],
-        // Starter tier hard-caps output at 4096 (incl. the model's hidden reasoning).
-        // reasoning_effort:'low' stops sarvam-30b burning that whole budget thinking and
-        // truncating the JSON — the anchored rubric means it doesn't need to deliberate.
+        // Starter tier hard-caps output at 4096 (incl. any hidden reasoning). With thinking
+        // off (see REASONING_EFFORT) the JSON alone is well under 1k tokens; billing is per
+        // token used, so the high cap costs nothing extra.
         max_tokens: 4096,
         temperature: 0.2,
-        reasoning_effort: 'low',
+        reasoning_effort: REASONING_EFFORT,
       }),
     });
 
@@ -497,6 +511,19 @@ function toGrade(parsed) {
   };
 }
 
+/** The grade for a call too short to grade — same shape the model would return. */
+function shortCallGrade(chars) {
+  return {
+    score: 0,
+    breakdown: { callType: 'not_gradeable', salespersonSpeaker: null, scores: {} },
+    summary: `Too short to grade (${chars} characters of transcript) — no real sales conversation.`,
+    strengths: [],
+    improvements: [],
+    gradedBy: 'ai',
+    gradedAt: new Date(),
+  };
+}
+
 /** Where does this call sit in its lead's journey? A follow-up must be graded as one. */
 async function positionInJourney(call) {
   if (!call.leadPhone) return { pos: 1, total: 1 };
@@ -524,6 +551,18 @@ async function gradeCall(call) {
       { $set: { gradeError: 'No transcript' }, $inc: { gradeAttempts: 1 } }
     );
     return { ok: false, error: 'No transcript' };
+  }
+
+  // Too short to hold a sales conversation: label it not_gradeable without paying for it.
+  // The `grade.score: null` guard keeps this from overwriting a grade written meanwhile.
+  const plain = String((call.transcript && call.transcript.text) || transcriptText(call)).trim();
+  if (plain.length < MIN_GRADEABLE_CHARS) {
+    const grade = shortCallGrade(plain.length);
+    await Call.updateOne(
+      { _id: call._id, 'grade.score': null },
+      { $set: { grade, gradeError: null, gradeStartedAt: null }, $inc: { gradeAttempts: 1 } }
+    );
+    return { ok: true, score: 0, free: true };
   }
 
   // Claim the call so only one worker pays Sarvam to grade it. The webhook fast-path
@@ -631,6 +670,8 @@ module.exports = {
   transcriptText,
   transcriptBudget,
   gradeFromReasoning,
+  REASONING_EFFORT,
+  MIN_GRADEABLE_CHARS,
   SYSTEM,
   MODEL,
   MAX_ATTEMPTS,

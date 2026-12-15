@@ -82,6 +82,31 @@ test('each retry sends a smaller transcript, never below the floor', () => {
   assert.equal(sizes[3], sizes[2], 'floor holds');
 });
 
+test('thinking is switched off unless SARVAM_REASONING_EFFORT asks for it', async () => {
+  const sent = fakeSarvam([reply(JSON.stringify(GRADE))]);
+  await grader.gradeOne(call(2000));
+  assert.equal(grader.REASONING_EFFORT, null);
+  assert.ok('reasoning_effort' in sent[0], 'null must be sent explicitly — omitting it means "low"');
+  assert.equal(sent[0].reasoning_effort, null);
+});
+
+test('a call too short to grade is labelled not_gradeable without a request', async () => {
+  const Call = require('../models/Call');
+  const writes = [];
+  const orig = Call.updateOne;
+  Call.updateOne = async (filter, update) => writes.push({ filter, update });
+  try {
+    const sent = fakeSarvam([reply(JSON.stringify(GRADE))]);
+    const r = await grader.gradeCall({ _id: 'x', ...call(100) });
+    assert.equal(sent.length, 0, 'no Sarvam request');
+    assert.equal(r.ok, true);
+    assert.equal(writes[0].filter['grade.score'], null, 'never overwrites an existing grade');
+    assert.equal(writes[0].update.$set.grade.breakdown.callType, 'not_gradeable');
+  } finally {
+    Call.updateOne = orig;
+  }
+});
+
 test('the retry request really carries the shorter transcript', async () => {
   const sent = fakeSarvam([reply(JSON.stringify(GRADE))]);
   await grader.gradeOne(call(40000, 1));
