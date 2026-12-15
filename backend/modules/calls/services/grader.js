@@ -245,13 +245,28 @@ function trimMiddleOut(lines, maxChars) {
   return [...head, `[… ${dropped} lines from the middle of the call omitted for length …]`, ...tail].join('\n');
 }
 
+// Never trim a retry below this — under ~3k chars there is too little call left to grade.
+const MIN_TRANSCRIPT_CHARS = 3000;
+
+/**
+ * How much transcript to send on THIS attempt. A call that already failed (gradeAttempts
+ * only counts the call's own failures, never provider faults) almost always failed because
+ * the model ran out of output budget — and sending the identical input again fails
+ * identically, paying the full 4096-token price each time. Halve the transcript per prior
+ * failure instead, so a retry is a genuinely different (smaller) request.
+ */
+function transcriptBudget(call) {
+  const prior = Math.max(0, Number(call.gradeAttempts) || 0);
+  return Math.max(MIN_TRANSCRIPT_CHARS, Math.floor(MAX_TRANSCRIPT_CHARS / 2 ** prior));
+}
+
 /** Speaker-labelled transcript is far more gradeable than the flat text blob. */
-function transcriptText(call) {
+function transcriptText(call, maxChars = MAX_TRANSCRIPT_CHARS) {
   const segs = (call.transcript && call.transcript.segments) || [];
   const lines = segs.length
     ? segs.map((s) => `[${s.speaker}] ${s.text}`)
     : String((call.transcript && call.transcript.text) || '').split('\n');
-  return trimMiddleOut(lines, MAX_TRANSCRIPT_CHARS);
+  return trimMiddleOut(lines, maxChars);
 }
 
 /** A parse only counts if it carries a usable score — reject half-salvaged garbage. */
@@ -302,6 +317,46 @@ function salvageJson(raw) {
     }
   }
   return null;
+}
+
+/**
+ * A reasoning model sometimes writes the finished JSON inside its reasoning and then runs
+ * out of budget before repeating it as the answer. That draft is already paid for, so use
+ * it — but only a COMPLETE object that parses as-is (no salvage). The prompt's own
+ * template is not valid JSON (`<0-100>` placeholders), so it can never be mistaken for one.
+ */
+function gradeFromReasoning(reasoning) {
+  const text = String(reasoning || '');
+  if (!text.includes('"total"')) return null;
+  // The LAST complete object wins — earlier ones are abandoned drafts.
+  const starts = [];
+  for (let i = text.indexOf('{'); i >= 0; i = text.indexOf('{', i + 1)) starts.push(i);
+  for (let s = starts.length - 1; s >= 0; s--) {
+    let depth = 0;
+    for (let i = starts[s]; i < text.length; i++) {
+      if (text[i] === '{') depth += 1;
+      else if (text[i] === '}' && --depth === 0) {
+        try {
+          const p = JSON.parse(text.slice(starts[s], i + 1));
+          if (isValidGrade(p)) return p;
+        } catch {
+          /* not this one */
+        }
+        break;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Say WHY a response was unusable, not just that it was. "unparseable JSON" hid the fact
+ * that most failures were the model hitting the output cap with nothing written at all.
+ */
+function describeParseFailure(choice, raw, u = {}) {
+  const why = !raw ? 'empty answer' : 'unparseable JSON';
+  const finish = choice.finish_reason || '?';
+  return `${why} (finish=${finish}, out=${u.completion_tokens ?? '?'}, in=${u.prompt_tokens ?? '?'})`;
 }
 
 /**
@@ -377,7 +432,7 @@ async function gradeOne(call) {
             content:
               `Call: ${Math.round(call.duration / 60)} min, ${call.direction}, ` +
               `outcome=${call.outcome}, call #${call._pos || 1} of ${call._total || 1} to this lead.\n\n` +
-              `TRANSCRIPT:\n${transcriptText(call)}`,
+              `TRANSCRIPT:\n${transcriptText(call, transcriptBudget(call))}`,
           },
         ],
         // Starter tier hard-caps output at 4096 (incl. the model's hidden reasoning).
@@ -397,17 +452,27 @@ async function gradeOne(call) {
       return { error: detail.slice(0, 150), providerFault: isProviderFault(res.status, detail) };
     }
 
-    const raw = ((json.choices && json.choices[0] && json.choices[0].message.content) || '')
+    const choice = (json.choices && json.choices[0]) || {};
+    const message = choice.message || {};
+    const raw = String(message.content || '')
       .trim()
       .replace(/^```(?:json)?|```$/g, '')
       .trim();
 
-    // 1) normal parse, 2) salvage a truncated object (long calls), 3) ask the model to
-    // repair it (flaky short calls). Each fallback is tried only if the prior failed.
+    // 1) normal parse, 2) salvage a truncated object (long calls), 3) the answer the model
+    // already wrote inside its reasoning (free — no extra request), 4) ask the model to
+    // repair it. Each fallback is tried only if the prior failed.
     let parsed = tryParse(raw);
     if (!isValidGrade(parsed)) parsed = salvageJson(raw);
-    if (!isValidGrade(parsed)) parsed = await reaskJson(raw);
-    return { parsed: isValidGrade(parsed) ? parsed : null, raw, usage: json.usage };
+    if (!isValidGrade(parsed)) parsed = gradeFromReasoning(message.reasoning_content);
+    // The repair request is ONLY worth paying for when there is JSON to repair. When the
+    // model spent its whole output budget "thinking", `content` comes back empty and the
+    // old code paid a second full request to "fix" an empty string — which can never work.
+    // That pair of wasted requests, three attempts per call, is where most credits went.
+    if (!isValidGrade(parsed) && raw.includes('{')) parsed = await reaskJson(raw);
+
+    if (isValidGrade(parsed)) return { parsed, raw, usage: json.usage };
+    return { parsed: null, raw, usage: json.usage, error: describeParseFailure(choice, raw, json.usage) };
   } catch (err) {
     // Network/DNS/socket failure — never the call's fault.
     return { error: `request failed: ${err.message}`.slice(0, 150), providerFault: true };
@@ -564,6 +629,8 @@ module.exports = {
   gradePending,
   toGrade,
   transcriptText,
+  transcriptBudget,
+  gradeFromReasoning,
   SYSTEM,
   MODEL,
   MAX_ATTEMPTS,
