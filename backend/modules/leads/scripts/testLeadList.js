@@ -356,6 +356,76 @@ check('stage filter and byStage facet', () => {
   assert.deepStrictEqual(selectRows(ROWS, {}, ADMIN).facets.byStage, { mql: 2, sql: 1, closed: 1 });
 });
 
+// ---- AI pitch review: tags and filters -------------------------------------
+
+{
+  const deal = (zohoId, key, outcome, pitched = true) => ({
+    zohoId, contactPhoneKey: key, contactName: `Lead ${key}`, outcome, pitched, stage: outcome,
+  });
+  const review = (dealZohoId, pitchCompletion, leadTemperature, reviewedAt) => ({
+    dealZohoId, pitchCompletion, leadTemperature, scriptAdherence: 50, reviewedAt: new Date(reviewedAt),
+  });
+  const rows = groupLeads({
+    tasks: [], webLeads: [], metaLeads: [], calls: [], campaigns: [], contacts: [],
+    deals: [
+      deal('d1', '9100000001', 'open'), // open, reviewed earlier
+      deal('d2', '9100000001', 'lost'), // lost, reviewed later: the open deal still wins
+      deal('d3', '9100000002', 'open'), // pitched, never reviewed
+      deal('d4', '9100000003', 'open', false), // not pitched: never due a review
+      deal('d5', '9100000004', 'lost'),
+      deal('d6', '9100000004', 'lost'), // two closed deals: the newest review wins
+      deal('d7', '9100000005', 'open'), // reviewed, no temperature (insufficient evidence)
+    ],
+    reviews: [
+      review('d1', 'incomplete', 'warm', '2026-12-01'),
+      review('d2', 'complete', 'hot', '2026-12-10'),
+      review('d5', 'partial', 'cold', '2026-12-01'),
+      review('d6', 'complete', 'hot', '2026-12-10'),
+      review('d7', 'unverified', null, '2026-12-10'),
+      review('d999', 'complete', 'hot', '2026-12-10'), // a review whose deal is gone
+    ],
+  });
+  const row = (k) => byKey(rows, k);
+
+  check('pitch review: an open deal\'s review beats a newer closed one', () => {
+    assert.deepStrictEqual(row('9100000001').pitchReview, { result: 'incomplete', temperature: 'warm', score: 50 });
+  });
+  check('pitch review: among closed deals the newest review wins', () => {
+    assert.strictEqual(row('9100000004').pitchReview.result, 'complete');
+    assert.strictEqual(row('9100000004').pitchReview.temperature, 'hot');
+  });
+  check('pitch review: none → null (pitched or not); an orphan review attaches nowhere', () => {
+    assert.strictEqual(row('9100000002').pitchReview, null);
+    assert.strictEqual(row('9100000003').pitchReview, null);
+    assert.strictEqual(rows.length, 5);
+  });
+  check('pitch review: older callers without reviews still work', () => {
+    assert.strictEqual(byKey(ROWS, PK_ALL).pitchReview, null);
+  });
+  check('filter: pitch result and lead temperature', () => {
+    assert.deepStrictEqual(keys(selectRows(rows, { pitchResult: 'incomplete' }, ADMIN)), ['9100000001']);
+    assert.deepStrictEqual(keys(selectRows(rows, { pitchResult: 'complete' }, ADMIN)), ['9100000004']);
+    assert.deepStrictEqual(keys(selectRows(rows, { temperature: 'hot' }, ADMIN)), ['9100000004']);
+    assert.deepStrictEqual(keys(selectRows(rows, { temperature: 'warm' }, ADMIN)), ['9100000001']);
+    assert.deepStrictEqual(keys(selectRows(rows, { pitchResult: 'incomplete', temperature: 'hot' }, ADMIN)), []);
+  });
+  check('filter: "not reviewed yet" means pitched with no verdict — never unpitched leads', () => {
+    assert.deepStrictEqual(keys(selectRows(rows, { pitchResult: '__none' }, ADMIN)), ['9100000002']);
+    assert.deepStrictEqual(keys(selectRows(rows, { temperature: '__none' }, ADMIN)), ['9100000002', '9100000005']);
+  });
+  check('filter: unknown values are ignored', () => {
+    const all = selectRows(rows, {}, ADMIN).total;
+    assert.strictEqual(selectRows(rows, { pitchResult: 'great' }, ADMIN).total, all);
+    assert.strictEqual(selectRows(rows, { temperature: 'boiling' }, ADMIN).total, all);
+    assert.strictEqual(selectRows(rows, { temperature: { $ne: 1 } }, ADMIN).total, all);
+  });
+  check('facets: counts per verdict, before filtering', () => {
+    const f = selectRows(rows, { temperature: 'hot' }, ADMIN).facets;
+    assert.deepStrictEqual(f.byPitchResult, { complete: 1, partial: 0, incomplete: 1, unverified: 1, __none: 1 });
+    assert.deepStrictEqual(f.byTemperature, { hot: 1, warm: 1, cold: 0, __none: 2 });
+  });
+}
+
 if (failures.length) {
   console.error(`\n${failures.length} FAILED, ${passed} passed\n`);
   failures.forEach((f) => console.error(`  ✗ ${f}\n`));

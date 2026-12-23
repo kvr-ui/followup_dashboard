@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import Section from '../ui/Section';
 import { ts, useRecordingUrl } from '../callParts';
-import { DEAL_OUTCOME, averageScore, scoreOf, shortDateTime } from './format';
+import { DEAL_OUTCOME, callScoreStats, isNoConversation, plural, scoreOf, shortDateTime } from './format';
 
 // The grader's provider answers "No credits available" when the account is
 // empty; that call then sits unscored until someone tops it up.
@@ -25,18 +25,46 @@ function scoreClass(score) {
 
 export default function LeadCalls({ calls, onOpen }) {
   const noCredits = calls.filter(isOutOfCredits).length;
-  const avg = averageScore(calls);
+  const s = callScoreStats(calls);
+  // "8 calls · 5 scored · 2 no conversation · 1 awaiting score" — every call accounted for.
+  const meta = [
+    plural(s.total, 'call'),
+    s.scored && `${s.scored} scored`,
+    s.noConversation && `${s.noConversation} no conversation`,
+    s.pending && `${s.pending} awaiting score`,
+    s.unrecorded && `${s.unrecorded} not recorded`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <Section
       title="Calls"
-      meta={`${calls.filter((c) => scoreOf(c) != null).length} of ${
-        calls.filter((c) => c.hasRecording).length
-      } recorded calls scored`}
+      meta={meta}
       actions={
-        <span className="lp-avg-score">
-          Average call score{' '}
-          {avg == null ? <b>—</b> : <span className={scoreClass(avg)}>{avg}</span>}
-        </span>
+        <div
+          className="lp-avg-score"
+          title={
+            'The average of the calls where a sales conversation happened, out of 100.' +
+            (s.noConversation
+              ? ` ${plural(s.noConversation, 'call')} with no conversation (missed, wrong number, "call me back") ${
+                  s.noConversation === 1 ? 'is' : 'are'
+                } not counted.`
+              : '')
+          }
+        >
+          <div className="lp-avg-line">
+            Average call score{' '}
+            {s.average == null ? <b>—</b> : <span className={scoreClass(s.average)}>{s.average}/100</span>}
+          </div>
+          <div className="lp-avg-basis">
+            {s.average == null
+              ? s.noConversation
+                ? 'No sales conversation yet'
+                : 'No call scored yet'
+              : `Average of ${plural(s.scored, 'call')}`}
+            {s.average != null && s.noConversation > 0 && ` · ${s.noConversation} not counted`}
+          </div>
+        </div>
       }
     >
       {noCredits > 0 && (
@@ -81,7 +109,14 @@ function CallRow({ call, onOpen }) {
           {call.deal?.name ? ` · ${call.deal.name}` : ''}
         </span>
         {outcome && <span className={`badge ${outcome.cls}`}>{outcome.label}</span>}
-        {score != null ? (
+        {score != null && isNoConversation(call) ? (
+          <span
+            className="lp-score-none"
+            title="No sales conversation (missed, wrong number, or a quick 'call me back'). Not counted in the average."
+          >
+            No conversation
+          </span>
+        ) : score != null ? (
           <span className={scoreClass(score)} title="AI call score (0–100)">
             {score}
           </span>

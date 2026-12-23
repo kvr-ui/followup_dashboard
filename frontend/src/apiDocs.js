@@ -222,6 +222,8 @@ export const GROUPS = [
           ['pitched', 'string', 'yes (any of the lead\'s deals is Pitched) | no'],
           ['pitchedFrom / pitchedTo', 'YYYY-MM-DD', 'Latest pitch date window, both inclusive; leads without a pitch date never match.'],
           ['course', 'string', 'One of `facets.courses[].name` (matches any of the lead\'s deals), or `__none`.'],
+          ['pitchResult', 'string', 'AI pitch review result: `complete`, `partial`, `incomplete`, `unverified`, or `__none` (pitched, not reviewed yet). Counts in `facets.byPitchResult`.'],
+          ['temperature', 'string', 'AI lead temperature: `hot`, `warm`, `cold`, or `__none` (pitched, no temperature yet). Counts in `facets.byTemperature`. Each row carries `pitchReview: { result, temperature, score }` or null.'],
           ['sort', 'string', 'lastActivity (default) | created | nextFollowUp | name'],
           ['page', 'number', 'Default 1.'],
           ['limit', 'number', 'Default 50, capped at 200.'],
@@ -329,10 +331,65 @@ export const GROUPS = [
           courseNames: ['FS - 11'],
           options: { owners: [{ value: 'veera@focasedu.com', label: 'Veera' }], courses: ['FS - 11'] },
           rows: [
-            { zohoId: '1190292000001359392', name: 'Rahul S', contactName: 'Rahul S', phoneKey: '9876543210', ownerName: 'Veera', pitchedDate: '2026-12-10', courseCategory: 'FS - 11', stage: 'In Progress', outcome: 'open', amount: 30000 },
+            { zohoId: '1190292000001359392', name: 'Rahul S', contactName: 'Rahul S', phoneKey: '9876543210', ownerName: 'Veera', pitchedDate: '2026-12-10', courseCategory: 'FS - 11', stage: 'In Progress', outcome: 'open', amount: 30000, pitchCompletion: 'partial', scriptAdherence: 64, leadTemperature: 'warm' },
           ],
         },
         errors: [['400', 'A date is not YYYY-MM-DD, or "from" is after "to"']],
+      },
+      {
+        method: 'GET',
+        path: '/api/deals/:zohoId/pitch-review',
+        auth: USER,
+        summary: 'The AI pitch review of one pitched deal: the completion flag, script adherence, risk flags and the next-call plan.',
+        source: 'backend/modules/deals/pitchReview/service.js',
+        note:
+          'Built by a background worker (PITCH_REVIEW_ENABLED) for every OPEN deal marked Pitched, from the ' +
+          "lead's call transcripts and the reps' Bigin call notes, judged against the script for the deal's product " +
+          '(picked from Course Category by pitchReview/playbook/products.json: F2F, Online Live, School Foundation); ' +
+          "`product` / `productLabel` name it, and `courseTrack` is the student's level. " +
+          'Bigin is only read, never written. `pitchCompletion` (complete | partial | incomplete | unverified) ' +
+          'and `scriptAdherence` (0-100) are computed by fixed rules from the stage coverage, not chosen by ' +
+          'the model. `review` is null until the first review. Reps: their own deals only.',
+        response: {
+          success: true,
+          enabled: true,
+          pitched: true,
+          review: {
+            dealZohoId: '1190292000001386658',
+            status: 'ready',
+            courseTrack: 'foundation_school',
+            product: 'foundation_school',
+            productLabel: 'School Foundation (FS 10/11/12)',
+            pitchCompletion: 'partial',
+            scriptAdherence: 58,
+            leadTemperature: 'warm',
+            summary: 'Father interested but wants offline; daughter not yet on the call.',
+            riskFlags: [{ code: 'no_fixed_callback', label: 'No fixed callback day & time', blocking: true }],
+            stages: [{ key: 'discovery', label: 'Discovery (5 questions)', status: 'done', evidence: 'asked class, stream, who decides' }],
+            nextCall: { objective: 'Daughter and father on one call; payment link sent during it', opener: '…', talkingPoints: [{ say: '…', why: '…' }], closeAsk: '…', fallbackOffer: '2 installments', callbackRule: '…', avoid: ['pass-rate figures'] },
+            evidence: { callsConsidered: 7, transcribedCalls: 2, notesConsidered: 2 },
+            reviewedAt: '2026-12-18T10:00:00.000Z',
+            running: false,
+          },
+        },
+        errors: [['400', 'Invalid deal id'], ['403', 'Not your deal'], ['404', 'Deal not found']],
+      },
+      {
+        method: 'POST',
+        path: '/api/deals/:zohoId/pitch-review',
+        auth: USER,
+        summary: 'Review the pitch now. Re-runs the model only if calls, notes or the deal changed since the last review.',
+        source: 'backend/modules/deals/pitchReview/service.js',
+        note:
+          'An admin may force a re-run of unchanged inputs, at most once every 10 minutes per deal. ' +
+          '`outcome` is reviewed | unchanged | deferred (a transcript is still in progress) | ' +
+          'insufficient_evidence | exhausted.',
+        response: { success: true, outcome: 'reviewed', review: { pitchCompletion: 'partial', scriptAdherence: 58 } },
+        errors: [
+          ['409', 'Not marked Pitched, or a review of this deal is already running'],
+          ['502', 'The model returned an unusable answer'],
+          ['503', 'Pitch reviews are turned off, the AI provider is not configured, or it is failing'],
+        ],
       },
       {
         method: 'GET',

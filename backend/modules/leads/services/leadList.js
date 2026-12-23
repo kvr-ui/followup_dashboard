@@ -27,6 +27,7 @@ const MetaCampaign = require('../../ads/models/MetaCampaign');
 const Deal = require('../../calls/models/Deal');
 const Call = require('../../calls/models/Call');
 const Contact = require('../models/Contact');
+const PitchReview = require('../../deals/models/PitchReview');
 const { taskOwnerEmails, isAdmin: userIsAdmin } = require('../../../utils/owner');
 const { istDayStart } = require('../../../utils/dates');
 const { createSwrCache } = require('../../../utils/swrCache');
@@ -46,6 +47,9 @@ const { pitchDay } = require('../../deals/services/pitchDay');
 const HAS_KEY = { $nin: [null, ''] };
 const STATES = ['won', 'lost', 'pipeline', 'followup', 'none'];
 const SORTS = ['lastActivity', 'created', 'nextFollowUp', 'name'];
+// The AI pitch review's two verdicts (deals/pitchReview/playbook.js), filterable here.
+const PITCH_RESULTS = ['complete', 'partial', 'incomplete', 'unverified'];
+const TEMPERATURES = ['hot', 'warm', 'cold'];
 const MAX_LIMIT = 200;
 
 const SOURCE_LABELS = { web: 'Web form', meta: 'Meta form' };
@@ -76,7 +80,7 @@ const newestFirst = (atOf) => (a, b) =>
 // ---------------------------------------------------------------------------
 
 async function loadSources() {
-  const [tasks, webLeads, metaLeads, deals, calls, campaigns, contacts] = await Promise.all([
+  const [tasks, webLeads, metaLeads, deals, calls, campaigns, contacts, reviews] = await Promise.all([
     // The follow-ups list's own warm cache (slim rows: body, receivedAt,
     // leadSource, phoneKey). A fresh Task read costs ~25s on Atlas M0.
     getCachedTasks().then((rows) => rows.filter((t) => t.phoneKey)),
@@ -101,6 +105,7 @@ async function loadSources() {
     Deal.find(
       { contactPhoneKey: HAS_KEY },
       {
+        zohoId: 1, // joins the deal to its AI pitch review
         contactPhoneKey: 1,
         contactName: 1,
         contactPhone: 1,
@@ -138,8 +143,13 @@ async function loadSources() {
       { 'phoneKeys.0': { $exists: true } },
       { phoneKeys: 1, name: 1, phone: 1, mobile: 1, leadSource: 1, ownerName: 1, ownerEmail: 1, createdTime: 1, modifiedTime: 1 }
     ).lean(),
+    // The AI pitch review per deal — only finished ones carry a verdict.
+    PitchReview.find(
+      { status: { $in: ['ready', 'insufficient_evidence'] } },
+      { dealZohoId: 1, pitchCompletion: 1, leadTemperature: 1, scriptAdherence: 1, reviewedAt: 1 }
+    ).lean(),
   ]);
-  return { tasks, webLeads, metaLeads, deals, calls, campaigns, contacts };
+  return { tasks, webLeads, metaLeads, deals, calls, campaigns, contacts, reviews };
 }
 
 // ---------------------------------------------------------------------------
@@ -194,7 +204,29 @@ function pitchOf(deals) {
   };
 }
 
-function buildRow(phoneKey, group, campaignNames) {
+/**
+ * The lead's AI pitch review, from its deals' reviews. A lead can have several deals:
+ * an OPEN deal's review wins (it is the pitch still in play), then the newest.
+ *   { result, temperature, score } or null when no deal of the lead has been reviewed.
+ */
+function pitchReviewOf(deals, reviewsByDeal) {
+  let best = null;
+  for (const d of deals) {
+    const r = d.zohoId && reviewsByDeal.get(String(d.zohoId));
+    if (!r) continue;
+    const open = d.outcome === 'open';
+    const at = r.reviewedAt ? new Date(r.reviewedAt).getTime() : 0;
+    if (!best || (open && !best.open) || (open === best.open && at > best.at)) best = { r, open, at };
+  }
+  if (!best) return null;
+  return {
+    result: best.r.pitchCompletion || null,
+    temperature: best.r.leadTemperature || null,
+    score: best.r.scriptAdherence ?? null,
+  };
+}
+
+function buildRow(phoneKey, group, campaignNames, reviewsByDeal = new Map()) {
   const tasks = group.tasks.sort(newestFirst(taskAt));
   const deals = group.deals.sort(newestFirst(dealAt));
   const forms = mergeForms(group.webLeads, group.metaLeads);
@@ -236,6 +268,7 @@ function buildRow(phoneKey, group, campaignNames) {
     campaign: campaignOf(forms[0], campaignNames),
     nextFollowUp: nextFollowUp(tasks),
     ...pitchOf(deals),
+    pitchReview: pitchReviewOf(deals, reviewsByDeal),
     createdAt,
     lastActivity,
     unassigned: owners.size === 0,
@@ -250,7 +283,7 @@ function buildRow(phoneKey, group, campaignNames) {
 }
 
 /** Every lead, grouped by phoneKey. Exported for the tests. */
-function groupLeads({ tasks, webLeads, metaLeads, deals, calls, campaigns, contacts = [] }) {
+function groupLeads({ tasks, webLeads, metaLeads, deals, calls, campaigns, contacts = [], reviews = [] }) {
   const groups = new Map();
   const group = (key) => {
     if (!groups.has(key)) {
@@ -287,7 +320,8 @@ function groupLeads({ tasks, webLeads, metaLeads, deals, calls, campaigns, conta
   }
 
   const campaignNames = new Map(campaigns.map((c) => [String(c._id), c.name]));
-  return [...groups.entries()].map(([key, g]) => buildRow(key, g, campaignNames));
+  const reviewsByDeal = new Map(reviews.map((r) => [String(r.dealZohoId), r]));
+  return [...groups.entries()].map(([key, g]) => buildRow(key, g, campaignNames, reviewsByDeal));
 }
 
 // ---------------------------------------------------------------------------
@@ -354,6 +388,10 @@ function selectRows(allRows, query, user) {
   const pitchedFrom = day(query.pitchedFrom);
   const pitchedTo = day(query.pitchedTo);
   const course = String(query.course || ''); // a course, or '__none'
+  // AI pitch review: a verdict, or '__none' for leads with no review yet.
+  const pick = (v, allowed) => (allowed.includes(v) || v === '__none' ? v : '');
+  const pitchResult = pick(query.pitchResult, PITCH_RESULTS);
+  const temperature = pick(query.temperature, TEMPERATURES);
   const sort = SORTS.includes(query.sort) ? query.sort : 'lastActivity';
   const limit = Math.min(Math.max(parseInt(query.limit, 10) || 50, 1), MAX_LIMIT);
   const page = Math.max(parseInt(query.page, 10) || 1, 1);
@@ -369,6 +407,8 @@ function selectRows(allRows, query, user) {
   const byPitched = { yes: 0, no: 0 };
   const courses = new Map(); // course -> leads
   let noCourse = 0;
+  const byPitchResult = Object.fromEntries([...PITCH_RESULTS, '__none'].map((k) => [k, 0]));
+  const byTemperature = Object.fromEntries([...TEMPERATURES, '__none'].map((k) => [k, 0]));
   let unassignedCount = 0;
   for (const r of scoped) {
     if (r.ownerEmail) owners.set(lower(r.ownerEmail), r.ownerName || r.ownerEmail);
@@ -378,6 +418,12 @@ function selectRows(allRows, query, user) {
     byPitched[r.pitched ? 'yes' : 'no'] += 1;
     for (const c of r.courses || []) courses.set(c, (courses.get(c) || 0) + 1);
     if (!r.courses || !r.courses.length) noCourse += 1;
+    // Only pitched leads are counted under "not reviewed": an unpitched lead was never due one.
+    const pr = r.pitchReview;
+    if (pr && pr.result) byPitchResult[pr.result] += 1;
+    else if (r.pitched) byPitchResult.__none += 1;
+    if (pr && pr.temperature) byTemperature[pr.temperature] += 1;
+    else if (r.pitched) byTemperature.__none += 1;
     if (r.unassigned) unassignedCount += 1;
   }
 
@@ -394,6 +440,14 @@ function selectRows(allRows, query, user) {
     if (pitchedTo && !(r.pitchedDate && r.pitchedDate <= pitchedTo)) return false;
     if (course === '__none' && r.courses && r.courses.length) return false;
     if (course && course !== '__none' && !(r.courses || []).includes(course)) return false;
+    if (pitchResult) {
+      const v = r.pitchReview && r.pitchReview.result;
+      if (pitchResult === '__none' ? !(r.pitched && !v) : v !== pitchResult) return false;
+    }
+    if (temperature) {
+      const v = r.pitchReview && r.pitchReview.temperature;
+      if (temperature === '__none' ? !(r.pitched && !v) : v !== temperature) return false;
+    }
     if (from || to) {
       const at = r.createdAt ? new Date(r.createdAt).getTime() : null;
       if (at == null) return false;
@@ -427,6 +481,8 @@ function selectRows(allRows, query, user) {
       byPitched,
       courses: [...courses].sort(([a], [b]) => a.localeCompare(b)).map(([name, count]) => ({ name, count })),
       noCourse,
+      byPitchResult,
+      byTemperature,
       sources: [...sources].sort(),
       owners: ownerFacet(owners, isAdmin),
     },

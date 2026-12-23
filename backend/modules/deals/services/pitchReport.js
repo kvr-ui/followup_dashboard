@@ -209,6 +209,8 @@ function summarize(deals, users, { from = '', to = '', owner = '', course = '' }
 }
 
 const isAdmin = (user) => !!user && user.role === 'admin';
+// Lazy: keeps summarize() (and its tests) free of the model layer.
+const completionByDeal = (ids) => require('../pitchReview/service').completionByDeal(ids);
 const escapeRegex = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 async function buildPitchReport(query, user) {
@@ -260,9 +262,24 @@ async function buildPitchReport(query, user) {
     User.find(userFilter, { name: 1, ownerEmail: 1 }).lean(),
   ]);
 
+  const report = summarize(deals, users, f);
+  // The AI pitch review's flag per row. A lookup failure must not cost the
+  // report — the rows simply show no flag.
+  try {
+    const flags = await completionByDeal(report.rows.map((r) => r.zohoId));
+    for (const r of report.rows) {
+      const hit = flags.get(r.zohoId);
+      r.pitchCompletion = hit ? hit.pitchCompletion : null;
+      r.scriptAdherence = hit ? hit.scriptAdherence ?? null : null;
+      r.leadTemperature = hit ? hit.leadTemperature || null : null;
+    }
+  } catch (err) {
+    console.warn('[pitch report] pitch review flags unavailable:', err.message);
+  }
+
   return {
     status: 200,
-    body: { success: true, scope: admin ? 'all' : 'own', ...summarize(deals, users, f) },
+    body: { success: true, scope: admin ? 'all' : 'own', ...report },
   };
 }
 

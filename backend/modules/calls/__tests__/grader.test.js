@@ -14,7 +14,15 @@ const grader = require('../services/grader');
 const GRADE = {
   salesperson_speaker: 'speaker_0',
   call_type: 'follow_up',
-  scores: { tone: { score: 10, why: 'polite' } },
+  // Criteria that really add up to the total: the grade is computed from them.
+  scores: {
+    context_recall: { score: 15, why: 'recalled' },
+    objection_progress: { score: 15, why: 'partly' },
+    new_value: { score: 10, why: 'repeated' },
+    urgency: { score: 5, why: 'mild' },
+    next_step: { score: 0, why: 'none' },
+    tone: { score: 10, why: 'polite' },
+  },
   total: 55,
   summary: 'ok',
 };
@@ -111,4 +119,118 @@ test('the retry request really carries the shorter transcript', async () => {
   const sent = fakeSarvam([reply(JSON.stringify(GRADE))]);
   await grader.gradeOne(call(40000, 1));
   assert.ok(sent[0].messages[1].content.length < 7000);
+});
+
+// ── The grade is the rubric sum, never the model's own total ──────────────
+const FIRST = (over = {}) => ({
+  call_type: 'first_call',
+  scores: {
+    opening: { score: 10, why: 'a' },
+    needs_discovery: { score: 25, why: 'b' },
+    product_pitch: { score: 20, why: 'c' },
+    objection_handling: { score: 20, why: 'd' },
+    next_step: { score: 5, why: 'e' },
+    tone: { score: 10, why: 'f' },
+  },
+  total: 100,
+  summary: 's',
+  ...over,
+});
+
+test('rubric: the model total is ignored — criteria 10+25+20+20+5+10 grade 90, not 100', () => {
+  const g = grader.toGrade(FIRST());
+  assert.strictEqual(g.score, 90);
+  assert.strictEqual(g.breakdown.scores.next_step.why, 'e', 'the reasons survive');
+});
+
+test('rubric: a total LOWER than the criteria is corrected upward too', () => {
+  assert.strictEqual(grader.toGrade(FIRST({ total: 40 })).score, 90);
+});
+
+test('rubric: a criterion over its maximum is capped; negatives and junk count 0', () => {
+  const g = grader.applyRubric(
+    FIRST({
+      scores: {
+        opening: { score: 15 },
+        needs_discovery: { score: -5 },
+        product_pitch: { score: 'abc' },
+        objection_handling: { score: null },
+        next_step: { score: 7.6 },
+        tone: {},
+      },
+    })
+  );
+  assert.deepStrictEqual(
+    Object.fromEntries(Object.entries(g.scores).map(([k, v]) => [k, v.score])),
+    { opening: 10, needs_discovery: 0, product_pitch: 0, objection_handling: 0, next_step: 8, tone: 0 }
+  );
+  assert.strictEqual(g.total, 18);
+});
+
+test('rubric: bare-number criteria (older answers) are read', () => {
+  const g = grader.applyRubric({ call_type: 'first_call', scores: { opening: 10, tone: 5 }, total: 99 });
+  assert.strictEqual(g.total, 15);
+  assert.deepStrictEqual(g.scores.opening, { score: 10, why: '' });
+});
+
+test("rubric: the other rubric's criteria and junk keys are dropped", () => {
+  // A follow-up call with a stray first-call "opening" and a junk "why" key.
+  const g = grader.applyRubric({
+    call_type: 'follow_up',
+    scores: {
+      opening: { score: 10 },
+      why: 'junk',
+      context_recall: { score: 15 },
+      objection_progress: { score: 30 },
+      new_value: { score: 20 },
+      urgency: { score: 15 },
+      next_step: { score: 10 },
+      tone: { score: 10 },
+    },
+    total: 100,
+  });
+  assert.strictEqual(g.total, 100);
+  assert.ok(!('opening' in g.scores) && !('why' in g.scores));
+  // The same call with objection_handling: 30 in place of a follow-up criterion was a
+  // real prod grade summing to 115; it is now capped at the follow-up rubric.
+  assert.ok(g.total <= 100);
+});
+
+test('rubric: a missing criterion counts 0 and is shown as 0', () => {
+  const g = grader.applyRubric({ call_type: 'first_call', scores: { opening: { score: 10, why: 'x' } }, total: 80 });
+  assert.strictEqual(g.total, 10);
+  assert.strictEqual(Object.keys(g.scores).length, 6);
+  assert.deepStrictEqual(g.scores.tone, { score: 0, why: '' });
+});
+
+test('rubric: closing uses the follow-up rubric; max is 100 for every type', () => {
+  for (const type of ['first_call', 'follow_up', 'closing']) {
+    const sum = Object.values(grader.RUBRICS[type]).reduce((a, b) => a + b, 0);
+    assert.strictEqual(sum, 100, type);
+  }
+  const g = grader.applyRubric({ call_type: 'closing', scores: { urgency: { score: 15 }, opening: { score: 10 } }, total: 70 });
+  assert.strictEqual(g.total, 15);
+});
+
+test('rubric: labelled one type but scored on the other rubric → the criteria win', () => {
+  const g = grader.applyRubric({ ...FIRST(), call_type: 'follow_up' });
+  assert.strictEqual(g.total, 90);
+  assert.strictEqual(g.call_type, 'follow_up', 'the label itself is kept');
+});
+
+test('rubric: unknown call type → the rubric the criteria match', () => {
+  assert.strictEqual(grader.applyRubric({ ...FIRST(), call_type: 'weird' }).total, 90);
+  assert.strictEqual(grader.applyRubric({ ...FIRST(), call_type: undefined }).total, 90);
+});
+
+test('rubric: not_gradeable is always 0, whatever the criteria say', () => {
+  const g = grader.toGrade({ call_type: 'not_gradeable', scores: { tone: { score: 5 } }, total: 5 });
+  assert.strictEqual(g.score, 0);
+});
+
+test('rubric: idempotent, and tolerant of missing scores', () => {
+  const once = grader.applyRubric(FIRST());
+  assert.deepStrictEqual(grader.applyRubric(once), once);
+  assert.strictEqual(grader.applyRubric(null), null);
+  assert.deepStrictEqual(grader.applyRubric({ total: 5 }), { total: 5 });
 });

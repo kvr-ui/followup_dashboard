@@ -2,6 +2,7 @@ import DataTable from '../ui/DataTable';
 import { openLead } from '../../route';
 import { formatDay, formatRupeesWhole } from '../../format';
 import { DEAL_OUTCOME } from '../lead/format';
+import { PITCH_COMPLETION } from '../../pitchReview';
 
 // Every pitched deal in the slice, newest pitch first. A row opens its lead.
 export default function DealsTable({ rows, showRep }) {
@@ -16,12 +17,14 @@ export default function DealsTable({ rows, showRep }) {
           <th>Course category</th>
           <th>Stage</th>
           <th>Outcome</th>
+          <th title="AI review of the pitch against the winning script">Pitch</th>
           <th className="num">Amount</th>
         </tr>
       </thead>
       <tbody>
         {rows.map((r) => {
           const outcome = DEAL_OUTCOME[r.outcome] || DEAL_OUTCOME.open;
+          const flag = PITCH_COMPLETION[r.pitchCompletion];
           return (
             <tr
               key={r.zohoId}
@@ -61,6 +64,16 @@ export default function DealsTable({ rows, showRep }) {
               <td className="subtle">{r.stage || '—'}</td>
               <td>
                 <span className={`badge ${outcome.cls}`}>{outcome.label}</span>
+              </td>
+              <td>
+                {flag ? (
+                  <span className={`badge ${flag.cls}`} title={flag.hint}>
+                    {flag.short}
+                    {r.scriptAdherence != null && ` · ${r.scriptAdherence}`}
+                  </span>
+                ) : (
+                  <span className="subtle">—</span>
+                )}
               </td>
               <td className="num">{r.amount ? formatRupeesWhole(r.amount) : <span className="subtle">—</span>}</td>
             </tr>

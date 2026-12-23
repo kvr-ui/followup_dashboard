@@ -160,6 +160,60 @@ tone (10)
    0 = rude or harassing
 `;
 
+// The two rubrics above, as numbers: each criterion's maximum. The grade is the sum of
+// the criterion scores, computed HERE — never the model's own "total". The model's
+// arithmetic was wrong on 27% of saved grades (criteria adding to 90 saved as 100), and
+// it sometimes scores a criterion over its maximum or adds criteria from the other rubric.
+const RUBRICS = {
+  first_call: { opening: 10, needs_discovery: 25, product_pitch: 20, objection_handling: 25, next_step: 10, tone: 10 },
+  follow_up: { context_recall: 15, objection_progress: 30, new_value: 20, urgency: 15, next_step: 10, tone: 10 },
+};
+RUBRICS.closing = RUBRICS.follow_up; // "closing" calls are graded on the follow-up rubric
+
+/** A criterion value is { score, why } or, from older answers, a bare number. */
+function criterionValue(v) {
+  const n = Number(v && typeof v === 'object' ? v.score : v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/**
+ * The rubric the scores were given against. Usually the one the call type names; when
+ * the model labelled the call one way but scored it on the other rubric's criteria,
+ * the criteria win — they are what the scores actually measure.
+ */
+function rubricFor(callType, scores) {
+  const keys = Object.keys(scores || {});
+  const hits = (rubric) => keys.filter((k) => Object.prototype.hasOwnProperty.call(rubric, k)).length;
+  const first = RUBRICS.first_call;
+  const follow = RUBRICS.follow_up;
+  const stated = RUBRICS[callType];
+  if (stated) {
+    const other = stated === first ? follow : first;
+    return hits(other) > hits(stated) ? other : stated;
+  }
+  return hits(follow) > hits(first) ? follow : first;
+}
+
+/**
+ * Recompute the grade from the criteria: keep only the rubric's criteria, clamp each
+ * to 0..max, and set `total` to their sum. not_gradeable is always 0. Idempotent.
+ */
+function applyRubric(parsed) {
+  if (!parsed || !parsed.scores || typeof parsed.scores !== 'object') return parsed;
+  if (parsed.call_type === 'not_gradeable') return { ...parsed, total: 0 };
+  const rubric = rubricFor(parsed.call_type, parsed.scores);
+  const scores = {};
+  let total = 0;
+  for (const [key, max] of Object.entries(rubric)) {
+    const raw = parsed.scores[key];
+    const score = Math.min(max, Math.max(0, Math.round(criterionValue(raw))));
+    const why = raw && typeof raw === 'object' && raw.why != null ? String(raw.why) : '';
+    scores[key] = { score, why };
+    total += score;
+  }
+  return { ...parsed, scores, total };
+}
+
 const SYSTEM = `You grade sales calls for FOCAS, a CA (chartered accountancy) coaching academy in Tamil Nadu.
 
 ################ ABSOLUTE OUTPUT RULE — READ TWICE ################
@@ -485,7 +539,7 @@ async function gradeOne(call) {
     // That pair of wasted requests, three attempts per call, is where most credits went.
     if (!isValidGrade(parsed) && raw.includes('{')) parsed = await reaskJson(raw);
 
-    if (isValidGrade(parsed)) return { parsed, raw, usage: json.usage };
+    if (isValidGrade(parsed)) return { parsed: applyRubric(parsed), raw, usage: json.usage };
     return { parsed: null, raw, usage: json.usage, error: describeParseFailure(choice, raw, json.usage) };
   } catch (err) {
     // Network/DNS/socket failure — never the call's fault.
@@ -494,7 +548,9 @@ async function gradeOne(call) {
 }
 
 /** Shape a parsed model response into the Call.grade sub-document. */
-function toGrade(parsed) {
+function toGrade(input) {
+  // Callers may hand in a raw model answer; the saved score is always the rubric sum.
+  const parsed = applyRubric(input);
   return {
     score: parsed.total,
     breakdown: {
@@ -502,6 +558,8 @@ function toGrade(parsed) {
       // Lets the transcript UI label who's who — the grader works it out per call.
       salespersonSpeaker: parsed.salesperson_speaker || null,
       scores: parsed.scores,
+      // The model's own total, kept for audit only — `score` above is the rubric sum.
+      modelTotal: typeof input.total === 'number' ? input.total : null,
     },
     summary: parsed.summary,
     strengths: parsed.strengths || [],
@@ -667,8 +725,11 @@ module.exports = {
   gradeCall,
   gradePending,
   toGrade,
+  applyRubric,
+  RUBRICS,
   transcriptText,
   transcriptBudget,
+  trimMiddleOut,
   gradeFromReasoning,
   REASONING_EFFORT,
   MIN_GRADEABLE_CHARS,

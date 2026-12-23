@@ -5,6 +5,9 @@
 //                           description?, pitched?, pitchedDate?, courseCategory? }
 //   PATCH /:zohoId        { pitched?, pitchedDate?, courseCategory? }
 //   GET   /pitch-report   pitches per rep / course, ?from&to&owner&course
+//   GET   /:zohoId/pitch-review   the AI pitch review + next-call plan
+//   POST  /:zohoId/pitch-review   (re)review now — only re-runs if the inputs changed
+//                                 (an admin may force a re-run once per 10 min)
 //
 // Auth only, no admin gate: reps create on their own leads and edit their own
 // deals; admins on anything. The rules live in services/dealWrite.js. The pitch
@@ -16,6 +19,7 @@ const { buildPitchReport } = require('../services/pitchReport');
 const { getDealFields } = require('../services/dealFields');
 const { createDeal, updateDealPitch } = require('../services/dealWrite');
 const zoho = require('../../../services/zoho');
+const pitchReviews = require('../pitchReview/service');
 
 const router = express.Router();
 
@@ -58,6 +62,24 @@ router.post('/', async (req, res) => {
   } catch (err) {
     console.error('[deals] create failed:', err.message);
     res.status(500).json({ success: false, message: 'Failed to create the deal' });
+  }
+});
+
+router.get('/:zohoId/pitch-review', async (req, res) => {
+  try {
+    send(res)(await pitchReviews.getReview(req.user, req.params.zohoId));
+  } catch (err) {
+    console.error('[deals] pitch review read failed:', err.message);
+    res.status(500).json({ success: false, message: 'Failed to read the pitch review' });
+  }
+});
+
+router.post('/:zohoId/pitch-review', async (req, res) => {
+  try {
+    send(res)(await pitchReviews.refreshReview(req.user, req.params.zohoId));
+  } catch (err) {
+    console.error('[deals] pitch review failed:', err.message);
+    res.status(500).json({ success: false, message: 'Failed to review the pitch' });
   }
 });
 

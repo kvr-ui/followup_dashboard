@@ -46,6 +46,8 @@ Three access levels appear below, copied from the router that enforces each one:
   - `GET /api/lead-profile/:phoneKey` — Everything about one lead: tasks, forms, deals, calls, VSL watch time, timeline.
 - [Deals (create & pitch)](#deals-create-pitch)
   - `GET /api/deals/pitch-report` — The Pitches page: pitched deals rolled up per rep and per course, for a Pitched Date range.
+  - `GET /api/deals/:zohoId/pitch-review` — The AI pitch review of one pitched deal: the completion flag, script adherence, risk flags and the next-call plan.
+  - `POST /api/deals/:zohoId/pitch-review` — Review the pitch now. Re-runs the model only if calls, notes or the deal changed since the last review.
   - `GET /api/deals/form-options` — What the deal form offers: the pipeline, its stages and the Course Category options.
   - `POST /api/deals` — Create a deal in the Sale pipeline for one lead.
   - `PATCH /api/deals/:zohoId` — Edit the pitch on an existing deal. Send only the fields that change.
@@ -526,6 +528,8 @@ Every person the dashboard knows about — anyone with a follow-up task, a web o
 | `pitched` | string | yes (any of the lead's deals is Pitched) \| no |
 | `pitchedFrom / pitchedTo` | YYYY-MM-DD | Latest pitch date window, both inclusive; leads without a pitch date never match. |
 | `course` | string | One of `facets.courses[].name` (matches any of the lead's deals), or `__none`. |
+| `pitchResult` | string | AI pitch review result: `complete`, `partial`, `incomplete`, `unverified`, or `__none` (pitched, not reviewed yet). Counts in `facets.byPitchResult`. |
+| `temperature` | string | AI lead temperature: `hot`, `warm`, `cold`, or `__none` (pitched, no temperature yet). Counts in `facets.byTemperature`. A row's verdicts are in `pitchReview: { result, temperature, score }` (null when no deal of the lead is reviewed; an open deal's review wins, then the newest). |
 | `sort` | string | lastActivity (default) \| created \| nextFollowUp \| name |
 | `page` | number | Default 1. |
 | `limit` | number | Default 50, capped at 200. |
@@ -774,7 +778,10 @@ const json = await res.json();
       "courseCategory": "FS - 11",
       "stage": "In Progress",
       "outcome": "open",
-      "amount": 30000
+      "amount": 30000,
+      "pitchCompletion": "partial",
+      "scriptAdherence": 64,
+      "leadTemperature": "warm"
     }
   ]
 }
@@ -787,6 +794,143 @@ const json = await res.json();
 | `400` | A date is not YYYY-MM-DD, or "from" is after "to" |
 
 Served by `backend/modules/deals/services/pitchReport.js`.
+
+### `GET /api/deals/:zohoId/pitch-review`
+
+**Any logged-in user.** The AI pitch review of one pitched deal: the completion flag, script adherence, risk flags and the next-call plan.
+
+> Built by a background worker (PITCH_REVIEW_ENABLED) for every OPEN deal marked Pitched, from the lead's call transcripts and the reps' Bigin call notes, judged against the script for the deal's product (picked from Course Category by `pitchReview/playbook/products.json`: F2F, Online Live, School Foundation). `product` is that product's key and `productLabel` its name; `courseTrack` is the student's level (ca_inter | ca_foundation | foundation_school | other | unknown). Bigin is only read, never written. `pitchCompletion` (complete | partial | incomplete | unverified) and `scriptAdherence` (0-100) are computed by fixed rules from the stage coverage, not chosen by the model. `review` is null until the first review. Reps: their own deals only.
+
+**Request**
+
+```bash
+curl 'http://localhost:3000/api/deals/:zohoId/pitch-review' \
+  -H 'Authorization: Bearer <YOUR_TOKEN>'
+```
+
+```js
+const res = await fetch('/api/deals/:zohoId/pitch-review', {
+  headers: {
+    Authorization: `Bearer ${token}`,
+  },
+});
+const json = await res.json();
+```
+
+**Response** `200`
+
+```json
+{
+  "success": true,
+  "enabled": true,
+  "pitched": true,
+  "review": {
+    "dealZohoId": "1190292000001386658",
+    "status": "ready",
+    "courseTrack": "foundation_school",
+    "product": "foundation_school",
+    "productLabel": "School Foundation (FS 10/11/12)",
+    "pitchCompletion": "partial",
+    "scriptAdherence": 58,
+    "leadTemperature": "warm",
+    "summary": "Father interested but wants offline; daughter not yet on the call.",
+    "riskFlags": [
+      {
+        "code": "no_fixed_callback",
+        "label": "No fixed callback day & time",
+        "blocking": true
+      }
+    ],
+    "stages": [
+      {
+        "key": "discovery",
+        "label": "Discovery (5 questions)",
+        "status": "done",
+        "evidence": "asked class, stream, who decides"
+      }
+    ],
+    "nextCall": {
+      "objective": "Daughter and father on one call; payment link sent during it",
+      "opener": "…",
+      "talkingPoints": [
+        {
+          "say": "…",
+          "why": "…"
+        }
+      ],
+      "closeAsk": "…",
+      "fallbackOffer": "2 installments",
+      "callbackRule": "…",
+      "avoid": [
+        "pass-rate figures"
+      ]
+    },
+    "evidence": {
+      "callsConsidered": 7,
+      "transcribedCalls": 2,
+      "notesConsidered": 2
+    },
+    "reviewedAt": "2026-12-18T10:00:00.000Z",
+    "running": false
+  }
+}
+```
+
+**Errors**
+
+| Status | Message |
+| --- | --- |
+| `400` | Invalid deal id |
+| `403` | Not your deal |
+| `404` | Deal not found |
+
+Served by `backend/modules/deals/pitchReview/service.js`.
+
+### `POST /api/deals/:zohoId/pitch-review`
+
+**Any logged-in user.** Review the pitch now. Re-runs the model only if calls, notes or the deal changed since the last review.
+
+> An admin may force a re-run of unchanged inputs, at most once every 10 minutes per deal. `outcome` is reviewed | unchanged | deferred (a transcript is still in progress) | insufficient_evidence | exhausted.
+
+**Request**
+
+```bash
+curl -X POST 'http://localhost:3000/api/deals/:zohoId/pitch-review' \
+  -H 'Authorization: Bearer <YOUR_TOKEN>'
+```
+
+```js
+const res = await fetch('/api/deals/:zohoId/pitch-review', {
+  method: 'POST',
+  headers: {
+    Authorization: `Bearer ${token}`,
+  },
+});
+const json = await res.json();
+```
+
+**Response** `200`
+
+```json
+{
+  "success": true,
+  "outcome": "reviewed",
+  "review": {
+    "pitchCompletion": "partial",
+    "scriptAdherence": 58
+  }
+}
+```
+
+**Errors**
+
+| Status | Message |
+| --- | --- |
+| `409` | Not marked Pitched, or a review of this deal is already running |
+| `502` | The model returned an unusable answer |
+| `503` | Pitch reviews are turned off, the AI provider is not configured, or it is failing |
+
+Served by `backend/modules/deals/pitchReview/service.js`.
 
 ### `GET /api/deals/form-options`
 
@@ -2050,16 +2194,6 @@ Everything behind the Marketing, Sources and Ad Leads tabs. ADMIN ONLY WITHOUT E
 **Admin only.** Spend, impressions, clicks, CTR, CPC, leads and CPL for a date range.
 
 > Scoped to CAMPAIGN-level insight rows. The mirror holds account-level rows for the same days too, so summing across levels would count every rupee twice.
-
-Also returns `leadReach` (null if it could not be computed):
-
-- `reported`: `{ total, form, website }`. Meta's `lead` result split into Instant Form submissions (`onsite_conversion.lead_grouped`) and website pixel Lead events (`offsite_conversion.fb_pixel_lead`, counted per firing).
-- `people`: `{ total, form, website }`. Unique phone numbers behind those leads, from MetaLead plus Meta-sourced WebLeads.
-- `bigin`: `{ total, new, existing, missing }`. How many of those people are Bigin contacts (`existing` = the contact was created before `from`).
-- `cplBigin`: spend ÷ `bigin.total`, in rupees, or null.
-- `biginContacts`: `{ total, fromMeta, other }`. Every Bigin contact created in the range (any source, by Created Time), and how many carry a Meta lead's phone.
-- `reconcile`: `{ both, duplicateContacts, googleContacts, otherSources, alreadyInBigin, createdAfter }`. Why the two counts differ: `biginContacts.total = both + duplicateContacts + googleContacts + otherSources` and `bigin.total = both + alreadyInBigin + createdAfter`.
-- `google`: `{ people, inBigin, missing, biginTags, spendConnected }`. Google Ads leads: landing-page leads with `utm_source=google…` or a Google click id (`gclid`/`gbraid`/`wbraid`) on the landing URL, excluding anyone already counted as Meta. `biginTags` is the Lead Source Bigin gave them (top 3). `biginContacts.fromGoogle` counts their contacts created in the range.
 
 **Query parameters**
 

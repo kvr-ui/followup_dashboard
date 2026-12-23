@@ -13,6 +13,8 @@ import { parseDueDate, startOfToday } from '../taskStats';
 import { statusClass } from '../utils';
 import { formatDateTime } from '../format';
 import { STAGE, STAGES } from '../labels';
+import { PitchResultTag, TemperatureTag } from './lead/PitchTags';
+import { PITCH_COMPLETION, LEAD_TEMPERATURE } from '../pitchReview';
 import '../styles/views/deals.css';
 
 // The Leads tab — every person the dashboard knows about, one row each, whatever
@@ -37,26 +39,38 @@ const EMPTY_FILTERS = {
   pitchedFrom: '',
   pitchedTo: '',
   course: '', // a Course Category, or '__none'
+  pitchResult: '', // AI pitch result, or '__none' (pitched, not reviewed yet)
+  temperature: '', // AI lead temperature, or '__none'
   sort: 'lastActivity',
 };
 
-// The pitch rolled up from the lead's deals: the courses and the latest pitch date.
+// The pitch rolled up from the lead's deals, in two short lines so every row keeps
+// the same height on any screen:
+//   Pitched  Partial  ▂▄▆ Warm        ← status + the AI review's result and temperature
+//   21 Dec 2026 · FS - 11             ← latest pitch day · course(s)
 function Pitch({ row }) {
   if (!row.pitched && !row.courses?.length) return <span className="subtle">—</span>;
+  const review = row.pitchReview;
+  const details = [
+    row.pitchedDate && `${formatDay(row.pitchedDate)}${row.pitchedDateAssumed ? ' (deal created)' : ''}`,
+    row.courses?.length > 0 && row.courses.join(', '),
+  ].filter(Boolean);
   return (
-    <span>
-      {row.pitched ? <span className="badge">Pitched</span> : <span className="subtle">Not pitched</span>}
-      {row.pitchedDate && (
+    <div className="lead-pitch">
+      <div className="lead-pitch-line">
+        {row.pitched ? <span className="badge status-not-started">Pitched</span> : <span className="subtle">Not pitched</span>}
+        {review && <PitchResultTag value={review.result} mini />}
+        {review && <TemperatureTag value={review.temperature} mini />}
+      </div>
+      {details.length > 0 && (
         <div
-          className="subtle"
+          className="subtle lead-pitch-details"
           title={row.pitchedDateAssumed ? 'No Pitched Date in Bigin — the day the deal was created' : undefined}
         >
-          {formatDay(row.pitchedDate)}
-          {row.pitchedDateAssumed && ' (deal created)'}
+          {details.join(' · ')}
         </div>
       )}
-      {row.courses?.length > 0 && <div className="subtle">{row.courses.join(', ')}</div>}
-    </span>
+    </div>
   );
 }
 
@@ -264,6 +278,30 @@ export default function Leads({ isAdmin }) {
                 {c.name} ({c.count})
               </option>
             ))}
+          </select>
+        </label>
+        <label>
+          Pitch result
+          <select value={filters.pitchResult} onChange={set('pitchResult')}>
+            <option value="">All</option>
+            {Object.entries(PITCH_COMPLETION).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v.short} ({facets?.byPitchResult?.[k] ?? 0})
+              </option>
+            ))}
+            <option value="__none">Pitched, not reviewed yet ({facets?.byPitchResult?.__none ?? 0})</option>
+          </select>
+        </label>
+        <label>
+          Lead temperature
+          <select value={filters.temperature} onChange={set('temperature')}>
+            <option value="">All</option>
+            {Object.entries(LEAD_TEMPERATURE).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v.label} ({facets?.byTemperature?.[k] ?? 0})
+              </option>
+            ))}
+            <option value="__none">Pitched, no temperature yet ({facets?.byTemperature?.__none ?? 0})</option>
           </select>
         </label>
         <label>

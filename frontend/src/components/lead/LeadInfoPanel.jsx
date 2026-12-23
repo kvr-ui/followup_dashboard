@@ -17,7 +17,16 @@ export default function LeadInfoPanel({ data, stats, latestTask, zohoSync, onCha
           <Field label="Calls">{stats.calls}</Field>
           <Field label="Deals">{stats.deals}</Field>
           <Field label="Forms">{stats.forms}</Field>
-          <Field label="Call score">{stats.avgScore == null ? '—' : stats.avgScore}</Field>
+          <Field label="Call score">
+            {stats.avgScore == null ? (
+              '—'
+            ) : (
+              <>
+                {stats.avgScore}/100
+                <span className="subtle lp-avg-of"> · {stats.scoredCalls === 1 ? '1 call' : `${stats.scoredCalls} calls`}</span>
+              </>
+            )}
+          </Field>
           <Field label="Last activity">{shortDateTime(stats.lastActivity)}</Field>
         </div>
       </Section>

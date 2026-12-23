@@ -3,6 +3,7 @@ import { upsoldTo } from '../../upsell';
 import Section from '../ui/Section';
 import { Field, value } from '../Field';
 import { DEAL_OUTCOME } from './format';
+import PitchReview from './PitchReview';
 
 // `onAdd` / `onEdit` are passed only when this lead can be written to Bigin;
 // without them the section is read-only, as before.
@@ -66,6 +67,8 @@ export default function LeadDeals({ deals, onAdd, onEdit, writeBlocked }) {
                   </Field>
                 )}
               </div>
+              {/* The AI review + next-call plan, for an open deal marked Pitched. */}
+              {d.pitched && d.zohoId && d.outcome === 'open' && <PitchReview zohoId={d.zohoId} />}
             </div>
           );
         })}

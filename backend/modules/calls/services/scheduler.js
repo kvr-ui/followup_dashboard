@@ -17,6 +17,7 @@ const { upsertDeal, fetchDealsModifiedSince, resyncOpenDeals, shouldTranscribe }
 const biginCalls = require('./biginCalls');
 const { runBatch, requeueStale, dueFilter } = require('./transcriptionWorker');
 const grader = require('./grader');
+const pitchReviews = require('../../deals/pitchReview/service');
 const { sinceFor, commit, fmtWindow } = require('../../../services/lookback');
 const { syncRecent } = require('../../wati/services/watiSync');
 const env = require('../../../config/env');
@@ -80,7 +81,14 @@ let running = {
   audit: false,
   contactPrune: false,
   openDeals: false,
+  pitchReview: false,
 };
+
+// AI pitch reviews of open deals marked Pitched (modules/deals/pitchReview).
+// Off unless PITCH_REVIEW_ENABLED=true. Reads Bigin, never writes to it.
+const PITCH_REVIEW_EVERY_MIN = env.num('PITCH_REVIEW_POLL_MINUTES', 15);
+const PITCH_REVIEW_BATCH = env.num('PITCH_REVIEW_BATCH', 10);
+let pitchReviewBlockedUntil = 0;
 
 async function reconcileCalls() {
   if (running.calls || !telecmi.isConfigured()) return;
@@ -634,6 +642,35 @@ async function gradePending() {
 }
 
 /**
+ * Review pitched deals whose calls or notes changed since their last review.
+ * Runs after grading in the stagger: the reviewer reads the grader's speaker
+ * labels, so a freshly graded call reads REP / LEAD instead of speaker_0/1.
+ */
+async function reviewPitches() {
+  if (running.pitchReview || !pitchReviews.ENABLED()) return;
+  if (Date.now() < pitchReviewBlockedUntil) return;
+  running.pitchReview = true;
+  try {
+    const res = await pitchReviews.reviewPending({ limit: PITCH_REVIEW_BATCH, concurrency: 2 });
+    if (res.skipped) return;
+    if (res.providerFaults) {
+      pitchReviewBlockedUntil = Date.now() + GRADE_COOLDOWN_MS;
+      console.warn(`[pitch-review] provider failing on ${res.providerFaults} deal(s) — pausing 30 min`);
+    }
+    if (res.reviewed || res.failed || res.insufficient) {
+      console.log(
+        `[pitch-review] ${res.reviewed} reviewed, ${res.insufficient} without evidence, ` +
+          `${res.deferred} deferred, ${res.unchanged} unchanged, ${res.failed} failed (of ${res.due} due)`
+      );
+    }
+  } catch (err) {
+    console.warn('[pitch-review] failed:', err.message);
+  } finally {
+    running.pitchReview = false;
+  }
+}
+
+/**
  * The safety net: check the END-TO-END invariant instead of trusting each stage.
  *
  * Every stage in this pipeline already retries, and every stage is still capable of
@@ -803,6 +840,7 @@ function start() {
   // TRANSCRIBE_POLL_MINUTES before the first tick; the interval alone never covers boot.
   setTimeout(transcribePending, 75 * 1000);
   setTimeout(gradePending, 90 * 1000);
+  setTimeout(reviewPitches, 120 * 1000);
   // Last in the stagger: the audit judges what the jobs above left behind, so it must
   // not run before they have had their turn.
   setTimeout(auditPipeline, 150 * 1000);
@@ -816,6 +854,7 @@ function start() {
   setInterval(reconcileContacts, CONTACT_POLL_MIN * 60 * 1000);
   setInterval(transcribePending, TRANSCRIBE_EVERY_MIN * 60 * 1000);
   setInterval(gradePending, GRADE_EVERY_MIN * 60 * 1000);
+  setInterval(reviewPitches, PITCH_REVIEW_EVERY_MIN * 60 * 1000);
   setInterval(auditPipeline, AUDIT_EVERY_MIN * 60 * 1000);
   // Checks every 10 minutes; runs once, inside NIGHTLY_BIGIN_HOUR_IST.
   setInterval(nightlyBiginResync, 10 * 60 * 1000);
@@ -836,6 +875,7 @@ module.exports = {
   reconcileContacts,
   transcribePending,
   gradePending,
+  reviewPitches,
   auditPipeline,
   pipelineReport,
 };

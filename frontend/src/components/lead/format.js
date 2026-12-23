@@ -11,12 +11,5 @@ export const DEAL_OUTCOME = {
 /** "25 Sep 2026, 2:01 pm" — the page's one date format, shared with every other tab. */
 export { formatDateTime as shortDateTime } from '../../format';
 
-export function scoreOf(call) {
-  return call.grade && Number.isFinite(call.grade.score) ? call.grade.score : null;
-}
-
-/** Mean of the graded calls, rounded; null when none are graded. */
-export function averageScore(calls) {
-  const scores = calls.map(scoreOf).filter((n) => n != null);
-  return scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : null;
-}
+// The call-score helpers live in callScore.js (dependency-free, so they unit-test in Node).
+export { scoreOf, isNoConversation, callScoreStats, averageScore, plural } from './callScore';

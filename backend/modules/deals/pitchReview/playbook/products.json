@@ -1,0 +1,53 @@
+{
+  "default": "online_live",
+  "products": [
+    {
+      "key": "f2f",
+      "label": "F2F (face-to-face)",
+      "match": [
+        "F2F - *"
+      ],
+      "script": "f2f.md",
+      "guidance": "This lead is for F2F (face-to-face classroom) coaching at the Mylapore, Chennai centre, not the online live class. Judge the pitch against the F2F script. A centre visit with a fixed day and time is the F2F close: treat a pitch that never books a visit as missing the close. Pushing this lead to online or hybrid before solving their stay, timing or budget problem is a mistake. Do not invent F2F facts (timetable, PG rent, lunch fee, batch dates, prices) that the calls and the script do not state.",
+      "stages": {},
+      "skip": [],
+      "offices": [
+        "Coimbatore",
+        "Chennai",
+        "Mylapore"
+      ]
+    },
+    {
+      "key": "foundation_school",
+      "label": "School Foundation (FS 10/11/12)",
+      "match": [
+        "FS - *"
+      ],
+      "script": "online_live.md",
+      "guidance": "This lead is SCHOOL FOUNDATION (a school student, usually with a parent deciding). The script was built from CA Inter/Final calls: apply only its universal parts (discovery adapted to class/standard, stream, board and who decides; the 'we make you study' idea; objection handling; the close rules; the whole 'Why we lose deals' list). Do NOT invent Inter-only facts (Inter attempts, groups, ICAI keywords, the Inter kit) or Foundation batch details the calls do not mention.",
+      "stages": {},
+      "skip": [
+        "diagnosis"
+      ],
+      "offices": [
+        "Coimbatore"
+      ]
+    },
+    {
+      "key": "online_live",
+      "label": "Online Live (CA Inter / Final)",
+      "match": [
+        "Intermediate*",
+        "Final*",
+        "*"
+      ],
+      "script": "online_live.md",
+      "guidance": "This lead is for the ONLINE LIVE class. The script below was built from exactly these deals: apply ALL of it.",
+      "stages": {},
+      "skip": [],
+      "offices": [
+        "Coimbatore"
+      ]
+    }
+  ]
+}

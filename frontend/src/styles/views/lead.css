@@ -358,6 +358,16 @@
 /* ---- Calls ---- */
 .lp-avg-score {
   font-size: 0.86rem;
+  text-align: right;
+}
+/* "Average of 5 calls · 2 not counted" under the score: what the number is made of. */
+.lp-avg-basis {
+  margin-top: 0.15rem;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+.lp-avg-of {
+  font-size: 0.8em;
 }
 .lp-score {
   display: inline-block;
@@ -697,4 +707,267 @@
 }
 .lp-campaign-latest {
   font-size: 0.7rem;
+}
+
+/* ---------- AI pitch review (components/lead/PitchReview.jsx) ---------- */
+.pr-box {
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-size: 0.86rem;
+}
+.pr-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+}
+.pr-head .link-btn {
+  margin-left: auto;
+}
+/* Header tags: a dark caption (PITCH / SCRIPT / LEAD) joined to a light value, so each
+   says what it measures. Pitch and script are square; the lead temperature is a pill
+   with a heat meter and its own blue → amber → orange scale — never the pitch's red/green. */
+.pr-tag {
+  --tag-fg: var(--slate);
+  --tag-bg: var(--slate-soft);
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--tag-fg);
+  border-radius: 5px;
+  overflow: hidden;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+.pr-tag-k {
+  display: flex;
+  align-items: center;
+  padding: 0.1rem 0.45rem;
+  background: var(--tag-fg);
+  color: #fff;
+  font-size: 0.64rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.pr-tag-v {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.1rem 0.55rem;
+  background: var(--tag-bg);
+  color: var(--tag-fg);
+  font-variant-numeric: tabular-nums;
+}
+.pr-tag-sub {
+  font-weight: 500;
+  color: var(--ink-2);
+}
+.pr-tone-green { --tag-fg: var(--green); --tag-bg: var(--green-soft); }
+.pr-tone-amber { --tag-fg: var(--amber); --tag-bg: var(--amber-soft); }
+.pr-tone-red { --tag-fg: var(--red); --tag-bg: var(--red-soft); }
+.pr-tone-slate { --tag-fg: var(--slate); --tag-bg: var(--slate-soft); }
+.pr-tone-accent { --tag-fg: var(--accent); --tag-bg: var(--accent-soft); }
+
+.pr-temp {
+  border-radius: 999px;
+}
+.pr-temp .pr-tag-k {
+  padding-left: 0.6rem;
+}
+.pr-temp .pr-tag-v {
+  padding-right: 0.7rem;
+}
+.pr-temp-hot { --tag-fg: #c2410c; --tag-bg: #fff1e6; }
+.pr-temp-warm { --tag-fg: #b7791f; --tag-bg: #fef8e7; }
+.pr-temp-cold { --tag-fg: #1d5fbf; --tag-bg: #e8f0fc; }
+.pr-temp-meter {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+}
+.pr-temp-meter i {
+  width: 4px;
+  border-radius: 1px;
+  background: var(--tag-fg);
+  opacity: 0.22;
+}
+.pr-temp-meter i:nth-child(1) { height: 6px; }
+.pr-temp-meter i:nth-child(2) { height: 9px; }
+.pr-temp-meter i:nth-child(3) { height: 12px; }
+.pr-temp-meter i.on {
+  opacity: 1;
+}
+
+.pr-score {
+  font-weight: 600;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.pr-summary {
+  margin: var(--space-2) 0 0;
+  color: var(--ink);
+}
+.pr-risks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: var(--space-2);
+}
+.pr-risks .badge {
+  white-space: normal;
+}
+.pr-next {
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  background: var(--accent-soft);
+  border-radius: var(--radius-sm);
+}
+.pr-next-title {
+  font-weight: 700;
+  color: var(--accent-ink);
+  margin-bottom: var(--space-1);
+}
+.pr-objective {
+  margin: 0 0 var(--space-2);
+}
+.pr-steps {
+  margin: 0;
+  padding-left: 1.2rem;
+  display: grid;
+  gap: 0.35rem;
+}
+.pr-steps q {
+  quotes: '“' '”';
+}
+.pr-step-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--ink-2);
+}
+.pr-why {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.pr-sub {
+  font-weight: 600;
+  color: var(--ink-2);
+  margin-top: var(--space-2);
+}
+.pr-obj {
+  margin-top: 0.2rem;
+}
+.pr-avoid {
+  margin-top: var(--space-2);
+  color: var(--red);
+}
+.pr-details {
+  margin-top: var(--space-2);
+}
+.pr-details summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+}
+.pr-profile {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1rem;
+  margin: var(--space-2) 0;
+}
+.pr-stages {
+  list-style: none;
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+.pr-mark {
+  display: inline-block;
+  width: 1.2rem;
+  font-weight: 700;
+}
+.pr-stage-done .pr-mark { color: var(--green); }
+.pr-stage-partial .pr-mark { color: var(--amber); }
+.pr-stage-missed .pr-mark { color: var(--red); }
+.pr-stage-na { color: var(--muted); }
+.pr-stage-name {
+  font-weight: 600;
+}
+.pr-meta {
+  margin-top: var(--space-2);
+  font-size: 0.76rem;
+}
+
+/* The Leads list's Pitch column: two fixed lines whatever the screen —
+   "Pitched  Partial  ▂▄▆ Warm" then "21 Dec 2026 · FS - 11". Nothing wraps, so every
+   row keeps the same height; on a narrow screen the table scrolls sideways instead
+   (.data-table-wrap), as all its columns already do. */
+.lead-pitch {
+  min-width: 13.5rem;
+}
+.lead-pitch-line {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  white-space: nowrap;
+}
+/* Same type as the neighbouring cells: tags at the table's badge size (.badge,
+   0.74rem), the date/course line as the table's grey second line (.subtle). */
+.pr-tag-mini {
+  font-size: 0.74rem;
+  line-height: 1.35;
+}
+.lead-pitch-details {
+  margin-top: 0.2rem;
+  max-width: 17rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Tag sizes. compact: a smaller captioned tag. mini: value only, at badge height. */
+.pr-tag-compact {
+  font-size: 0.72rem;
+}
+.pr-tag-compact .pr-tag-k {
+  font-size: 0.58rem;
+  padding: 0.05rem 0.35rem;
+}
+.pr-tag-compact .pr-tag-v {
+  padding: 0.05rem 0.45rem;
+}
+.pr-tag-mini {
+  border-radius: 4px;
+}
+.pr-tag-mini.pr-temp {
+  border-radius: 999px;
+}
+.pr-tag-mini .pr-tag-v {
+  padding: 0.15rem 0.5rem;
+  gap: 0.3rem;
+}
+.pr-tag-mini .pr-temp-meter i:nth-child(1) { height: 5px; }
+.pr-tag-mini .pr-temp-meter i:nth-child(2) { height: 7px; }
+.pr-tag-mini .pr-temp-meter i:nth-child(3) { height: 9px; }
+.pr-tag-mini .pr-temp-meter i {
+  width: 3px;
+}
+
+/* Phones: the pitch review header wraps its tags (.pr-head is flex-wrap); the long
+   product name inside the SCRIPT tag is dropped so no tag runs off the screen —
+   it stays in the tag's tooltip. */
+@media (max-width: 640px) {
+  .pr-tag-sub {
+    display: none;
+  }
+  .pr-head .link-btn {
+    margin-left: 0;
+  }
 }

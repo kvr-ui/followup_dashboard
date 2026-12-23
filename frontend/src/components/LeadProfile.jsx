@@ -12,7 +12,7 @@ import LeadCalls from './lead/LeadCalls';
 import LeadForms from './lead/LeadForms';
 import LeadOlderTasks from './lead/LeadOlderTasks';
 import LeadError from './lead/LeadError';
-import { averageScore } from './lead/format';
+import { callScoreStats } from './lead/format';
 
 // One page per lead at #/lead/<phoneKey>, built from GET /api/lead-profile/:phoneKey.
 //
@@ -99,6 +99,7 @@ export default function LeadProfile({ phoneKey }) {
   const { header = {}, latestTask, olderTasks = [], webLeads = [], metaLeads = [] } = data;
   const deals = data.deals || [];
   const calls = data.calls || [];
+  const callStats = callScoreStats(calls);
   const timeline = data.timeline || [];
   const hasForms = webLeads.length > 0 || metaLeads.length > 0;
   // Deals can be written only with Bigin wired up and a Bigin contact to attach
@@ -182,7 +183,8 @@ export default function LeadProfile({ phoneKey }) {
             deals: deals.length,
             forms: webLeads.length + metaLeads.length,
             lastActivity: timeline[0]?.at || null,
-            avgScore: averageScore(calls),
+            avgScore: callStats.average,
+            scoredCalls: callStats.scored,
           }}
         />
 
