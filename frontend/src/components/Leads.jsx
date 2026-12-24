@@ -289,7 +289,7 @@ export default function Leads({ isAdmin }) {
                 {v.short} ({facets?.byPitchResult?.[k] ?? 0})
               </option>
             ))}
-            <option value="__none">Pitched, not reviewed yet ({facets?.byPitchResult?.__none ?? 0})</option>
+            <option value="__none">Pitched, deal closed (not reviewed) ({facets?.byPitchResult?.__none ?? 0})</option>
           </select>
         </label>
         <label>
@@ -301,7 +301,7 @@ export default function Leads({ isAdmin }) {
                 {v.label} ({facets?.byTemperature?.[k] ?? 0})
               </option>
             ))}
-            <option value="__none">Pitched, no temperature yet ({facets?.byTemperature?.__none ?? 0})</option>
+            <option value="__none">Pitched, deal closed (not reviewed) ({facets?.byTemperature?.__none ?? 0})</option>
           </select>
         </label>
         <label>
