@@ -546,6 +546,9 @@ async function buildLeadProfile(phoneKey, user) {
         acquisition: acquisition || null,
         // Every campaign they came in through; 2+ entries = a returning lead.
         campaigns: campaignHistory(forms),
+        // Bigin's own Campaign Name — what the page shows until (or unless) we
+        // hold the form fill itself.
+        biginCampaign: biginCampaignOf(contacts),
         timeline: buildTimeline({ tasks, webLeads, metaLeads, deals, calls }),
       },
     },
@@ -599,6 +602,12 @@ function campaignHistory(forms) {
   );
 }
 
+/** The campaign name on the newest Bigin contact that has one, or null. */
+function biginCampaignOf(contacts) {
+  const c = (contacts || []).find((x) => x.campaignName);
+  return c ? c.campaignName : null;
+}
+
 /** Both form collections as one newest-first list of { kind, lead }. */
 function mergeForms(webLeads, metaLeads) {
   return [
@@ -619,6 +628,7 @@ module.exports = {
   // Shared with the Leads list (leadList.js), so a row and its profile agree.
   mergeForms,
   campaignHistory,
+  biginCampaignOf,
   bodiesOf,
   toDate, // utils/dates, re-exported so leadList and the profile agree
   lower,

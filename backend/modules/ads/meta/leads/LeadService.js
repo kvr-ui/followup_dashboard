@@ -60,12 +60,18 @@ class LeadService {
   /**
    * Fetch all leads submitted against a specific lead form.
    * @param {string} formId
+   * @param {{sinceMs?: number}} [options] only leads submitted after this time
    */
-  async getLeads(formId) {
+  async getLeads(formId, { sinceMs } = {}) {
     if (!formId) throw new Error('LeadService.getLeads requires a formId');
     const raw = await this.client.getEdge(`/${formId}/leads`, {
       fields: LEAD_FIELDS.join(','),
       limit: 200,
+      filtering: sinceMs
+        ? JSON.stringify([
+            { field: 'time_created', operator: 'GREATER_THAN', value: Math.floor(sinceMs / 1000) },
+          ])
+        : undefined,
     });
     return raw.map(normalizeLead);
   }

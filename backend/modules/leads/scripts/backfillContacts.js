@@ -13,7 +13,7 @@ require('dotenv').config({ path: require('path').join(__dirname, '..', '..', '..
 const mongoose = require('mongoose');
 const { apiGet, isConfigured } = require('../../../services/zoho');
 const Contact = require('../models/Contact');
-const { fromBiginRecord, CONTACT_FIELDS: FIELDS } = require('../services/contactStore');
+const { fromBiginRecord, contactSet, CONTACT_FIELDS: FIELDS } = require('../services/contactStore');
 
 async function run() {
   if (!isConfigured()) throw new Error('Zoho is not configured — check backend/.env');
@@ -38,7 +38,7 @@ async function run() {
       .map(({ zohoId, ...rest }) => ({
         updateOne: {
           filter: { zohoId },
-          update: { $set: { ...rest, syncedBy: 'backfill' } },
+          update: { $set: contactSet(rest, 'backfill') },
           upsert: true,
         },
       }));

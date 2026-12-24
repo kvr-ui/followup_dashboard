@@ -35,6 +35,7 @@ const { getCachedTasks } = require('../../../controllers/taskController');
 const {
   buildHeader,
   mergeForms,
+  biginCampaignOf,
   bodiesOf,
   toDate,
   lower,
@@ -154,7 +155,7 @@ async function loadSources() {
     MetaCampaign.find({}, { name: 1 }).lean(),
     Contact.find(
       { 'phoneKeys.0': { $exists: true } },
-      { phoneKeys: 1, name: 1, phone: 1, mobile: 1, leadSource: 1, ownerName: 1, ownerEmail: 1, createdTime: 1, modifiedTime: 1 }
+      { phoneKeys: 1, name: 1, phone: 1, mobile: 1, leadSource: 1, campaignName: 1, ownerName: 1, ownerEmail: 1, createdTime: 1, modifiedTime: 1 }
     ).lean(),
     // The AI pitch review per deal — only finished ones carry a verdict.
     PitchReview.find(
@@ -296,7 +297,7 @@ function buildRow(phoneKey, group, campaignNames, reviewsByDeal = new Map()) {
     ownerName: header.ownerName,
     ownerEmail: header.ownerEmail,
     source: SOURCE_LABELS[header.leadSource] || header.leadSource || null,
-    campaign: campaignOf(forms[0], campaignNames),
+    campaign: campaignOf(forms[0], campaignNames) || biginCampaignOf(contacts),
     nextFollowUp: nextFollowUp(tasks),
     ...pitchOf(deals),
     pitchReview: pitchReviewOf(deals, reviewsByDeal),

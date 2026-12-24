@@ -134,8 +134,9 @@ async function getAdAccountInfo() {
   return out;
 }
 
-async function getLeads(formId) {
-  return primaryClient().getLeads(formId);
+/** @param {{sinceMs?: number}} [options] only leads submitted after this time */
+async function getLeads(formId, options) {
+  return primaryClient().getLeads(formId, options);
 }
 
 async function getLeadForms(pageId) {

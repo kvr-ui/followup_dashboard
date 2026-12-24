@@ -40,7 +40,19 @@ export default function LeadInfoPanel({ data, stats, latestTask, zohoSync, onCha
 
       <LeadCampaigns campaigns={data.campaigns} />
 
-      {data.acquisition && <Acquisition acq={data.acquisition} />}
+      {data.acquisition ? (
+        <Acquisition acq={data.acquisition} />
+      ) : (
+        // No form fill of ours yet: the campaign Bigin has is still worth showing.
+        data.biginCampaign && (
+          <Section title="Acquisition">
+            <div className="fields">
+              <Field label="Campaign">{data.biginCampaign}</Field>
+              <Field label="Source">Bigin contact</Field>
+            </div>
+          </Section>
+        )
+      )}
     </aside>
   );
 }

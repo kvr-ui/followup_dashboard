@@ -29,6 +29,10 @@ const contactSchema = new mongoose.Schema(
     // Contacts.CA_Status, verbatim (free text in Bigin) — Foundation / Inter / Final etc.
     caStatus: { type: String, default: null, index: true },
 
+    // Contacts.Campaign_Name, as LeadChain wrote it. Display only: shown when no
+    // form fill of ours names the campaign. Reports use metaCampaignId below.
+    campaignName: { type: String, default: null },
+
     // The Meta campaign / ad set behind the lead, as LeadChain stamped them
     // (see contactStore.fromBiginRecord for which Bigin field carries which).
     metaCampaignId: { type: String, default: null, index: true },

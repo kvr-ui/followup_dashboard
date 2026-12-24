@@ -62,11 +62,18 @@ function matchLead(contact, leadsById, leadsByPhone) {
 /**
  * Fill metaCampaignId / metaAdsetId on every contact that has no campaign and
  * matches a synced Meta lead. Returns how many contacts were updated.
+ *
+ * @param {{sinceMs?: number}} [options] only consider leads submitted after this
+ *        time, so the frequent lead poll does not re-read every lead we hold.
  */
-async function fillContactCampaigns() {
+async function fillContactCampaigns({ sinceMs } = {}) {
   // Only leads with a known campaign can attribute anything.
   const leads = await MetaLead.find(
-    { campaignId: { $ne: null } },
+    {
+      campaignId: { $ne: null },
+      // createdTime is Meta's UTC ISO string, so it compares as text.
+      ...(sinceMs ? { createdTime: { $gte: new Date(sinceMs).toISOString().slice(0, 19) } } : {}),
+    },
     { _id: 1, createdTime: 1, campaignId: 1, adsetId: 1, phoneKey: 1 }
   ).lean();
   if (!leads.length) return 0;

@@ -90,10 +90,10 @@ test('resolveForms: discovery failing still syncs the explicit list', async () =
   assert.deepEqual(forms, [{ id: 'f9', name: null }]);
 });
 
-test('resolveForms: nothing configured is an empty list, and the sync skips', async () => {
+test('nothing configured: the lead sync fails instead of reporting 0 leads', async () => {
   reset();
   assert.deepEqual(await resolveForms(), []);
-  assert.equal(await quiet(() => syncAllLeads()), 0);
+  await assert.rejects(quiet(() => syncAllLeads()), /META_PAGE_ID or META_LEAD_FORM_IDS/);
 });
 
 test('syncLeads stores the names, keeps unknown campaigns out, never blanks a name', async () => {
@@ -214,4 +214,25 @@ test('one form failing does not stop the other forms', async () => {
   };
   meta.getLeadForm = async () => ({ name: 'Good' });
   assert.equal(await quiet(() => syncAllLeads()), 1);
+});
+
+test('every form failing fails the sync', async () => {
+  reset();
+  process.env.META_LEAD_FORM_IDS = 'a,b';
+  meta.getLeads = async () => {
+    throw new Error('token expired');
+  };
+  await assert.rejects(quiet(() => syncAllLeads()), /Every Meta lead form failed.*token expired/);
+});
+
+test('sinceMs reaches the Meta read', async () => {
+  reset();
+  process.env.META_LEAD_FORM_IDS = 'f1';
+  let seen = null;
+  meta.getLeads = async (formId, options) => {
+    seen = options;
+    return [];
+  };
+  assert.equal(await quiet(() => syncAllLeads({ sinceMs: 1000 })), 0);
+  assert.deepEqual(seen, { sinceMs: 1000 });
 });

@@ -47,6 +47,7 @@ const CONTACT_FIELDS = [
   'Description',
   // LeadChain's Meta lead id — see Contact.metaLeadId.
   'leadchain2__Social_Lead_ID',
+  'Campaign_Name',
 ].join(',');
 
 /** A Bigin Contacts record (REST shape) -> our Contact fields. */
@@ -66,6 +67,7 @@ function fromBiginRecord(rec) {
     email: text(rec.Email) ? rec.Email.trim().toLowerCase() : null,
     leadSource: text(rec.Lead_Source1),
     caStatus: text(rec.CA_Status),
+    campaignName: text(rec.Campaign_Name),
     metaCampaignId: metaId(rec.Mailing_Country),
     metaAdsetId: metaId(rec.Description),
     metaLeadId: metaId(rec.leadchain2__Social_Lead_ID),
@@ -106,6 +108,7 @@ function normalizeContactPayload(b) {
     Email: pick('Email', 'email'),
     Lead_Source1: pick('Lead_Source1', 'lead_source1', 'Lead_Source', 'lead_source', 'leadSource'),
     CA_Status: pick('CA_Status', 'ca_status', 'caStatus'),
+    Campaign_Name: pick('Campaign_Name', 'campaign_name', 'campaignName'),
     Mailing_Country: pick('Mailing_Country', 'mailing_country'),
     Description: pick('Description', 'description'),
     leadchain2__Social_Lead_ID: pick('leadchain2__Social_Lead_ID', 'Social_Lead_ID', 'social_lead_id'),
@@ -118,17 +121,26 @@ function normalizeContactPayload(b) {
   };
 }
 
+/**
+ * The $set for a contact write, shared with the backfill script.
+ *
+ * Bigin no longer carries the campaign ids (LeadChain stopped stamping them), so
+ * an empty value there must not wipe one filled from the Meta lead. A real stamp
+ * still wins, and marks the ids as LeadChain's again.
+ */
+function contactSet(fields, syncedBy) {
+  const set = { ...fields, syncedBy };
+  for (const k of ['metaCampaignId', 'metaAdsetId', 'metaLeadId']) {
+    if (set[k] == null) delete set[k];
+  }
+  if (set.metaCampaignId) set.metaCampaignFrom = null;
+  return set;
+}
+
 /** Upsert by Bigin id. Returns the stored document. */
 async function upsertContact(fields, syncedBy) {
   const { zohoId, createdTime, ...rest } = fields;
-  const update = { $set: { ...rest, syncedBy } };
-  // Bigin no longer carries the campaign (LeadChain stopped stamping it), so an
-  // empty value there must not wipe one filled from the Meta lead. A real stamp
-  // still wins, and marks the ids as LeadChain's again.
-  for (const k of ['metaCampaignId', 'metaAdsetId', 'metaLeadId']) {
-    if (update.$set[k] == null) delete update.$set[k];
-  }
-  if (update.$set.metaCampaignId) update.$set.metaCampaignFrom = null;
+  const update = { $set: contactSet(rest, syncedBy) };
   // Created_Time decides the MQL month. A record without one (a thin webhook body
   // and no Bigin read) must not overwrite a known date; a brand-new one is stamped
   // "now" — the webhook fires on create, so that is the right month.
@@ -203,6 +215,7 @@ module.exports = {
   CONTACT_FIELDS,
   fromBiginRecord,
   normalizeContactPayload,
+  contactSet,
   upsertContact,
   syncContactFromWebhook,
   fetchContactsModifiedSince,

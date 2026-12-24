@@ -1,13 +1,18 @@
-// Background job for the ads module: keep the Meta mirror fresh.
+// Background jobs for the ads module: keep the Meta mirror fresh.
 //
-// One job, one knob. SYNC_INTERVAL_MINUTES set and positive => a full sync on that
+// Two jobs. The LEAD POLL reads only the last two days of form leads every
+// LEAD_SYNC_INTERVAL_MINUTES (15), so a new lead's answers show up while a rep is
+// still calling them. It runs only where the full sync is switched on.
+//
+// The FULL SYNC: SYNC_INTERVAL_MINUTES set and positive => a full sync on that
 // cadence (1440 = daily, which is what ad reporting actually needs — Meta's own
 // numbers move for a day or two after the fact). Unset or zero => nothing starts,
 // and a sync can still be triggered by hand from the admin API.
 //
 // Unlike the call jobs there is no webhook fast path here: Meta has no push for
 // insights, so this poll IS the data path.
-const { syncAll } = require('./syncAll');
+const { syncAll, isSyncing } = require('./syncAll');
+const { syncAllLeads } = require('./syncLeads');
 const meta = require('./metaClient');
 const AdSyncRun = require('../models/AdSyncRun');
 
@@ -80,6 +85,58 @@ async function runSync() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Lead poll
+// ---------------------------------------------------------------------------
+
+// 0 turns the poll off and leaves leads to the full sync.
+const LEAD_SYNC_INTERVAL_MIN = Number(process.env.LEAD_SYNC_INTERVAL_MINUTES || 15);
+const LEAD_FIRST_RUN_DELAY_MS = 60 * 1000;
+// Generous overlap: re-reading a lead is a no-op upsert, and the full sync
+// covers anything missed in a longer outage.
+const LEAD_LOOKBACK_MS = 2 * 24 * 60 * 60 * 1000;
+
+let leadPollRunning = false;
+let lastLeadError = null;
+
+/**
+ * Read recent leads. Never throws.
+ *
+ * The sync history gets a row only when the outcome CHANGES (a new failure, or
+ * the recovery from one): a row per poll would push the full syncs out of it.
+ */
+async function runLeadPoll() {
+  // A full sync reads the leads itself, as its last stage.
+  if (leadPollRunning || isSyncing()) return;
+  leadPollRunning = true;
+  const startedAt = new Date();
+  let error = null;
+  let count = 0;
+  try {
+    count = await syncAllLeads({ sinceMs: startedAt.getTime() - LEAD_LOOKBACK_MS });
+  } catch (err) {
+    error = err.message;
+    console.warn('[lead poll] failed:', error);
+  }
+  try {
+    if (error !== lastLeadError) {
+      await AdSyncRun.create({
+        resource: 'leads',
+        status: error ? 'error' : 'success',
+        recordsUpserted: count,
+        ...(error ? { error } : {}),
+        startedAt,
+        finishedAt: new Date(),
+      });
+      lastLeadError = error;
+    }
+  } catch (err) {
+    console.warn('[lead poll] could not write sync history:', err.message);
+  } finally {
+    leadPollRunning = false;
+  }
+}
+
 function start() {
   if (!SYNC_INTERVAL_MIN || SYNC_INTERVAL_MIN <= 0) {
     console.log('Ad sync disabled (set SYNC_INTERVAL_MINUTES to enable).');
@@ -88,6 +145,14 @@ function start() {
   if (!meta.isConfigured()) {
     console.log('Ad sync disabled (META_ACCESS_TOKEN / META_AD_ACCOUNT_ID not set).');
     return;
+  }
+
+  if (LEAD_SYNC_INTERVAL_MIN > 0) {
+    console.log(`Meta lead poll: every ${LEAD_SYNC_INTERVAL_MIN}m`);
+    setTimeout(() => {
+      runLeadPoll();
+      setInterval(runLeadPoll, LEAD_SYNC_INTERVAL_MIN * 60 * 1000);
+    }, LEAD_FIRST_RUN_DELAY_MS);
   }
 
   const intervalMs = SYNC_INTERVAL_MIN * 60 * 1000;
@@ -102,4 +167,4 @@ function start() {
   });
 }
 
-module.exports = { start, runSync, firstRunDelay };
+module.exports = { start, runSync, runLeadPoll, firstRunDelay };

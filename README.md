@@ -177,6 +177,7 @@ running two prod replicas would duplicate the paid API calls and the sends.
 | Nightly prune of contacts deleted in Bigin | same | 03:00 IST (`NIGHTLY_CONTACT_PRUNE_HOUR_IST`) | `CALL_JOBS_ENABLED` |
 | Nightly re-read of open Bigin deals (missing / changed only) | same | 04:00 IST (`NIGHTLY_OPEN_DEALS_HOUR_IST`) | `CALL_JOBS_ENABLED` |
 | Meta Ads sync | `modules/ads/services/scheduler.js` | every `SYNC_INTERVAL_MINUTES` (1440 = daily) | unset/0 = off |
+| Meta form lead poll (last 2 days) | same | every `LEAD_SYNC_INTERVAL_MINUTES` (15) | 0 = off; also off when `SYNC_INTERVAL_MINUTES` is unset |
 | Conversions API sweep | `modules/ads/services/capiSync.js` | every `CAPI_INTERVAL_MINUTES` (15) | `CAPI_ENABLED` |
 
 On boot the call jobs start one after another over the first three minutes,
@@ -197,7 +198,7 @@ Summary:
 | Zoho / Bigin | `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET`, `ZOHO_REFRESH_TOKEN`, `ZOHO_ACCOUNTS_URL`, `ZOHO_API_URL`, `ZOHO_MODULE`, `BIGIN_CALL_POLL_MINUTES` |
 | TeleCMI | `TELECMI_APP_ID`, `TELECMI_SECRET`, `TELECMI_AGENTS`, `TELECMI_USER_PASSWORD`, `TELECMI_MIN_DURATION_SEC` |
 | Transcription / grading | `ELEVENLABS_API_KEY`, `ELEVENLABS_MODEL`, `TRANSCRIBE_SCOPE`, `SARVAM_API_KEY`, `SARVAM_MODEL`, `SARVAM_TOKEN_ALLOWANCE`, `GRADE_MAX_ATTEMPTS` |
-| Meta Ads sync | `META_ACCESS_TOKEN`, `META_AD_ACCOUNT_ID`, `META_API_VERSION`, `SYNC_INTERVAL_MINUTES`, `META_LEAD_FORM_IDS`, `META_PAGE_ID`, `AD_INSIGHT_LOOKBACK_DAYS`, `AD_SYNC_FIRST_RUN_DELAY_MS` |
+| Meta Ads sync | `META_ACCESS_TOKEN`, `META_AD_ACCOUNT_ID`, `META_API_VERSION`, `SYNC_INTERVAL_MINUTES`, `LEAD_SYNC_INTERVAL_MINUTES`, `META_LEAD_FORM_IDS`, `META_PAGE_ID`, `AD_INSIGHT_LOOKBACK_DAYS`, `AD_SYNC_FIRST_RUN_DELAY_MS` |
 | Meta Conversions API | `CAPI_ENABLED`, `META_PIXEL_ID`, `META_CAPI_TOKEN`, `META_TEST_EVENT_CODE`, `CAPI_INTERVAL_MINUTES` |
 | Public lead ingest | `CORS_ORIGINS`, `WEB_LEAD_RATE_MAX`, `LEAD_INGEST_TOKEN` |
 | VSL watch time | `VSL_MONGO_URI`, `VSL_MONGO_DB`, plus optional cache/timeout tuning |

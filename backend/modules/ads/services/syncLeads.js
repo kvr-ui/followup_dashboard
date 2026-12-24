@@ -9,10 +9,10 @@
 //   META_LEAD_FORM_IDS  comma-separated form ids — synced as well, and the
 //                       fallback when discovery fails
 //
-// Set either one and a full sync picks leads up. Set neither and the lead stage is
-// skipped with a log line rather than failing — the campaign/spend half of the
-// sync is useful on its own, and the retired CRM ran leads separately for exactly
-// that reason.
+// Set neither and the lead stage FAILS, visibly, in the sync history. It used to
+// be skipped as "success, 0 leads", which hid that production had stopped
+// receiving leads from 12 to 24 Dec 2026. The campaign/spend half of the sync is
+// unaffected: syncAll treats the lead stage as best-effort.
 //
 // `phoneKey` IS written here, by the linker's `phoneFromFieldData` — the single
 // implementation that owns this normalisation for both lead sources. It used to be
@@ -48,9 +48,11 @@ async function formNameFor(formId, knownName) {
  * @param {string} formId
  * @param {string|null} [knownName] the form's name, when discovery already read it
  * @param {string[]} [newIds] collects the ids of leads seen for the FIRST time
+ * @param {number} [sinceMs] only leads submitted after this time (default: all)
  */
-async function syncLeads(formId, knownName, newIds) {
-  const leads = await meta.getLeads(formId);
+async function syncLeads(formId, knownName, newIds, sinceMs) {
+  const leads = await meta.getLeads(formId, { sinceMs });
+  if (!leads.length) return 0;
 
   const knownCampaigns = await loadKnownIds(MetaCampaign);
   const formName = leads.length ? await formNameFor(formId, knownName) : null;
@@ -169,23 +171,31 @@ async function resolveForms() {
 /**
  * Sync every configured lead form, then fill campaigns on contacts. Returns the
  * total lead count across forms. One bad form (deleted, or missing
- * leads_retrieval permission) is logged and skipped so the rest still land.
+ * leads_retrieval permission) is logged and skipped so the rest still land;
+ * having no form to read, or every form failing, throws.
+ *
+ * @param {{sinceMs?: number}} [options] only leads submitted after this time —
+ *        the frequent lead poll. Default: everything Meta still serves (90 days).
  */
-async function syncAllLeads() {
+async function syncAllLeads({ sinceMs } = {}) {
   const forms = await resolveForms();
   if (!forms.length) {
-    console.log('[ads sync] no lead forms configured (set META_PAGE_ID or META_LEAD_FORM_IDS)');
-    return 0;
+    throw new Error('No Meta lead forms to sync: set META_PAGE_ID or META_LEAD_FORM_IDS, and check the token can read the Page');
   }
 
   let total = 0;
   const newIds = [];
+  const failures = [];
   for (const form of forms) {
     try {
-      total += await syncLeads(form.id, form.name, newIds);
+      total += await syncLeads(form.id, form.name, newIds, sinceMs);
     } catch (err) {
       console.warn(`[ads sync] lead form ${form.id} failed:`, err.message);
+      failures.push(err.message);
     }
+  }
+  if (failures.length === forms.length) {
+    throw new Error(`Every Meta lead form failed to sync (${forms.length}): ${failures[0]}`);
   }
 
   try {
@@ -197,7 +207,7 @@ async function syncAllLeads() {
   }
 
   try {
-    const filled = await fillContactCampaigns();
+    const filled = await fillContactCampaigns({ sinceMs });
     if (filled) console.log(`[ads sync] filled the Meta campaign on ${filled} contact(s)`);
   } catch (err) {
     // The leads are in; a failed fill is retried on the next sync.

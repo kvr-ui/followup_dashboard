@@ -69,3 +69,18 @@ test('webhook payload spellings of the Social Lead id are accepted', () => {
     '987654321'
   );
 });
+
+test('Campaign_Name is asked for and stored', () => {
+  assert.ok(CONTACT_FIELDS.split(',').includes('Campaign_Name'));
+  assert.equal(fromBiginRecord(rec({ Campaign_Name: ' Foundation 1311 ' })).campaignName, 'Foundation 1311');
+  assert.equal(fromBiginRecord(rec({})).campaignName, null);
+});
+
+test('the lead list falls back to the Bigin campaign name', () => {
+  const { groupLeads } = require('../leadList');
+  const contact = { phoneKeys: ['9000000001'], name: 'A', campaignName: 'Foundation 1311', createdTime: new Date() };
+  const base = { tasks: [], webLeads: [], metaLeads: [], deals: [], calls: [], campaigns: [{ _id: 'c1', name: 'From form' }] };
+  assert.equal(groupLeads({ ...base, contacts: [contact] })[0].campaign, 'Foundation 1311');
+  const metaLeads = [{ _id: 'L', phoneKey: '9000000001', campaignId: 'c1', createdTime: '2026-12-10T07:47:46+0000' }];
+  assert.equal(groupLeads({ ...base, metaLeads, contacts: [contact] })[0].campaign, 'From form');
+});

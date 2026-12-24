@@ -76,9 +76,12 @@ class MetaAdsConnector {
     return this.insights.query(query);
   }
 
-  /** @param {string} formId */
-  getLeads(formId) {
-    return this.leads.getLeads(formId);
+  /**
+   * @param {string} formId
+   * @param {{sinceMs?: number}} [options]
+   */
+  getLeads(formId, options) {
+    return this.leads.getLeads(formId, options);
   }
 
   /** @param {string} pageId */
