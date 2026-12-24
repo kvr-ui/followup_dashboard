@@ -39,7 +39,7 @@ const EMPTY_FILTERS = {
   pitchedFrom: '',
   pitchedTo: '',
   course: '', // a Course Category, or '__none'
-  pitchResult: '', // AI pitch result, or '__none' (pitched, not reviewed yet)
+  pitchResult: '', // AI pitch result, or an unreviewed bucket: '__pending' (deal open) | '__won' | '__lost'
   temperature: '', // AI lead temperature, or '__none'
   sort: 'lastActivity',
 };
@@ -284,24 +284,42 @@ export default function Leads({ isAdmin }) {
           Pitch result
           <select value={filters.pitchResult} onChange={set('pitchResult')}>
             <option value="">All</option>
-            {Object.entries(PITCH_COMPLETION).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v.short} ({facets?.byPitchResult?.[k] ?? 0})
-              </option>
-            ))}
-            <option value="__none">Pitched, deal closed (not reviewed) ({facets?.byPitchResult?.__none ?? 0})</option>
+            <optgroup label="AI review">
+              {Object.entries(PITCH_COMPLETION).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v.short} ({facets?.byPitchResult?.[k] ?? 0})
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="Pitched, not reviewed">
+              <option value="__pending">Deal open, review on the way ({facets?.byPitchResult?.__pending ?? 0})</option>
+              <option value="__won">Closed with sale ({facets?.byPitchResult?.__won ?? 0})</option>
+              <option value="__lost">Closed without sale ({facets?.byPitchResult?.__lost ?? 0})</option>
+            </optgroup>
+            {facets?.byPitchResult?.__unclear > 0 && (
+              <option value="__unclear">Reviewed, too little to judge ({facets.byPitchResult.__unclear})</option>
+            )}
           </select>
         </label>
         <label>
           Lead temperature
           <select value={filters.temperature} onChange={set('temperature')}>
             <option value="">All</option>
-            {Object.entries(LEAD_TEMPERATURE).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v.label} ({facets?.byTemperature?.[k] ?? 0})
-              </option>
-            ))}
-            <option value="__none">Pitched, deal closed (not reviewed) ({facets?.byTemperature?.__none ?? 0})</option>
+            <optgroup label="AI review">
+              {Object.entries(LEAD_TEMPERATURE).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v.label} ({facets?.byTemperature?.[k] ?? 0})
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="Pitched, not reviewed">
+              <option value="__pending">Deal open, review on the way ({facets?.byTemperature?.__pending ?? 0})</option>
+              <option value="__won">Closed with sale ({facets?.byTemperature?.__won ?? 0})</option>
+              <option value="__lost">Closed without sale ({facets?.byTemperature?.__lost ?? 0})</option>
+            </optgroup>
+            {facets?.byTemperature?.__unclear > 0 && (
+              <option value="__unclear">Reviewed, too little to judge ({facets.byTemperature.__unclear})</option>
+            )}
           </select>
         </label>
         <label>

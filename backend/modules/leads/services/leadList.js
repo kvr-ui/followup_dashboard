@@ -50,6 +50,19 @@ const SORTS = ['lastActivity', 'created', 'nextFollowUp', 'name'];
 // The AI pitch review's two verdicts (deals/pitchReview/playbook.js), filterable here.
 const PITCH_RESULTS = ['complete', 'partial', 'incomplete', 'unverified'];
 const TEMPERATURES = ['hot', 'warm', 'cold'];
+// A pitched lead with no verdict yet, by where its deal stands:
+//   __pending  a pitched deal is still open: the AI review is on the way
+//   __won      every pitched deal is closed and one was won (closed deals are not auto-reviewed)
+//   __lost     every pitched deal was lost
+//   __unclear  reviewed, but the calls gave too little to set this verdict
+//   __none     any of the above (kept so older links keep working)
+const UNREVIEWED = { open: '__pending', won: '__won', lost: '__lost' };
+const UNREVIEWED_KEYS = ['__pending', '__won', '__lost', '__unclear'];
+const unreviewedKey = (r) => {
+  if (!r.pitched) return null;
+  if (r.pitchReview) return '__unclear';
+  return UNREVIEWED[r.pitchedDealState] || '__pending';
+};
 const MAX_LIMIT = 200;
 
 const SOURCE_LABELS = { web: 'Web form', meta: 'Meta form' };
@@ -187,6 +200,10 @@ function campaignOf(form, campaignNames) {
  *                Pitches page)
  *   pitchedDateAssumed  true when that latest day is such a created-day stand-in
  *   courses      every Course Category on any of its deals, de-duplicated
+ *   pitchedDealState  where the lead's pitched deals stand, for "not reviewed"
+ *                buckets: 'open' when any pitched deal is still open (its AI
+ *                review is on the way), else 'won' when any was won, else
+ *                'lost'; null when nothing is pitched
  */
 function pitchOf(deals) {
   const pitchedDeals = deals.filter((d) => d.pitched === true);
@@ -200,6 +217,13 @@ function pitchOf(deals) {
     pitched: pitchedDeals.length > 0,
     pitchedDate: latest ? latest.day : null,
     pitchedDateAssumed: latest ? latest.assumed : false,
+    pitchedDealState: !pitchedDeals.length
+      ? null
+      : pitchedDeals.some((d) => d.outcome !== 'won' && d.outcome !== 'lost')
+        ? 'open'
+        : pitchedDeals.some((d) => d.outcome === 'won')
+          ? 'won'
+          : 'lost',
     courses: [...new Set(deals.map((d) => d.courseCategory).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
   };
 }
@@ -224,6 +248,13 @@ function pitchReviewOf(deals, reviewsByDeal) {
     temperature: best.r.leadTemperature || null,
     score: best.r.scriptAdherence ?? null,
   };
+}
+
+/** Does a lead's verdict (or, with none, its unreviewed bucket) match the filter value? */
+function verdictMatches(r, verdict, want) {
+  if (want === '__none') return Boolean(r.pitched && !verdict);
+  if (UNREVIEWED_KEYS.includes(want)) return !verdict && unreviewedKey(r) === want;
+  return verdict === want;
 }
 
 function buildRow(phoneKey, group, campaignNames, reviewsByDeal = new Map()) {
@@ -388,8 +419,8 @@ function selectRows(allRows, query, user) {
   const pitchedFrom = day(query.pitchedFrom);
   const pitchedTo = day(query.pitchedTo);
   const course = String(query.course || ''); // a course, or '__none'
-  // AI pitch review: a verdict, or '__none' for leads with no review yet.
-  const pick = (v, allowed) => (allowed.includes(v) || v === '__none' ? v : '');
+  // AI pitch review: a verdict, or an unreviewed bucket (UNREVIEWED_KEYS, or '__none' for all of them).
+  const pick = (v, allowed) => (allowed.includes(v) || v === '__none' || UNREVIEWED_KEYS.includes(v) ? v : '');
   const pitchResult = pick(query.pitchResult, PITCH_RESULTS);
   const temperature = pick(query.temperature, TEMPERATURES);
   const sort = SORTS.includes(query.sort) ? query.sort : 'lastActivity';
@@ -407,8 +438,8 @@ function selectRows(allRows, query, user) {
   const byPitched = { yes: 0, no: 0 };
   const courses = new Map(); // course -> leads
   let noCourse = 0;
-  const byPitchResult = Object.fromEntries([...PITCH_RESULTS, '__none'].map((k) => [k, 0]));
-  const byTemperature = Object.fromEntries([...TEMPERATURES, '__none'].map((k) => [k, 0]));
+  const byPitchResult = Object.fromEntries([...PITCH_RESULTS, ...UNREVIEWED_KEYS, '__none'].map((k) => [k, 0]));
+  const byTemperature = Object.fromEntries([...TEMPERATURES, ...UNREVIEWED_KEYS, '__none'].map((k) => [k, 0]));
   let unassignedCount = 0;
   for (const r of scoped) {
     if (r.ownerEmail) owners.set(lower(r.ownerEmail), r.ownerName || r.ownerEmail);
@@ -420,10 +451,11 @@ function selectRows(allRows, query, user) {
     if (!r.courses || !r.courses.length) noCourse += 1;
     // Only pitched leads are counted under "not reviewed": an unpitched lead was never due one.
     const pr = r.pitchReview;
+    const waiting = unreviewedKey(r);
     if (pr && pr.result) byPitchResult[pr.result] += 1;
-    else if (r.pitched) byPitchResult.__none += 1;
+    else if (waiting) (byPitchResult[waiting] += 1), (byPitchResult.__none += 1);
     if (pr && pr.temperature) byTemperature[pr.temperature] += 1;
-    else if (r.pitched) byTemperature.__none += 1;
+    else if (waiting) (byTemperature[waiting] += 1), (byTemperature.__none += 1);
     if (r.unassigned) unassignedCount += 1;
   }
 
@@ -440,14 +472,8 @@ function selectRows(allRows, query, user) {
     if (pitchedTo && !(r.pitchedDate && r.pitchedDate <= pitchedTo)) return false;
     if (course === '__none' && r.courses && r.courses.length) return false;
     if (course && course !== '__none' && !(r.courses || []).includes(course)) return false;
-    if (pitchResult) {
-      const v = r.pitchReview && r.pitchReview.result;
-      if (pitchResult === '__none' ? !(r.pitched && !v) : v !== pitchResult) return false;
-    }
-    if (temperature) {
-      const v = r.pitchReview && r.pitchReview.temperature;
-      if (temperature === '__none' ? !(r.pitched && !v) : v !== temperature) return false;
-    }
+    if (pitchResult && !verdictMatches(r, r.pitchReview && r.pitchReview.result, pitchResult)) return false;
+    if (temperature && !verdictMatches(r, r.pitchReview && r.pitchReview.temperature, temperature)) return false;
     if (from || to) {
       const at = r.createdAt ? new Date(r.createdAt).getTime() : null;
       if (at == null) return false;
