@@ -6,6 +6,10 @@
 //   node modules/deals/scripts/reviewPitches.js --pending [--limit 10]       one worker tick
 //   node modules/deals/scripts/reviewPitches.js --list-due [--limit 50]      which deals the worker would review
 //   node modules/deals/scripts/reviewPitches.js --list-pitched [--limit 20]  open pitched deals in this database
+//   node modules/deals/scripts/reviewPitches.js --closed [--limit 50]        one-off: review won/lost pitched deals
+//                                                                           that have no review yet (the worker
+//                                                                           only reviews open deals). Add --list
+//                                                                           to only show which ones, writing nothing.
 //
 // --uri-env NAME   connect to the URI held in env var NAME instead of MONGO_URI —
 //                  e.g. preview a PRODUCTION deal from a dev machine:
@@ -66,7 +70,8 @@ function print(review) {
 
 async function run() {
   const uriEnv = opt('--uri-env', 'MONGO_URI');
-  const readOnly = flag('--dry-run') || flag('--list-due') || flag('--list-pitched');
+  const readOnly =
+    flag('--dry-run') || flag('--list-due') || flag('--list-pitched') || (flag('--closed') && flag('--list'));
   if (uriEnv !== 'MONGO_URI' && !readOnly) {
     throw new Error('--uri-env is only allowed with --dry-run, --list-due or --list-pitched');
   }
@@ -95,6 +100,35 @@ async function run() {
     return;
   }
 
+  if (flag('--closed')) {
+    const Deal = require('../../calls/models/Deal');
+    const PitchReview = require('../models/PitchReview');
+    const deals = await Deal.find({ pitched: true, outcome: { $in: ['won', 'lost'] } })
+      .sort({ pitchedDate: -1 })
+      .lean();
+    const done = new Set(
+      (
+        await PitchReview.find(
+          { dealZohoId: { $in: deals.map((d) => d.zohoId) }, status: { $in: ['ready', 'insufficient_evidence'] } },
+          { dealZohoId: 1 }
+        ).lean()
+      ).map((r) => r.dealZohoId)
+    );
+    const todo = deals.filter((d) => !done.has(d.zohoId)).slice(0, Number(opt('--limit', 50)));
+    console.log(`${todo.length} closed pitched deal(s) without a review:`);
+    for (const d of todo) console.log(`  ${d.zohoId}  ${d.outcome.padEnd(4)}  ${d.courseCategory || '-'}  ${d.ownerName || d.ownerEmail || '-'}  ${d.name || ''}`);
+    if (flag('--list') || !todo.length) return;
+    const tally = {};
+    for (const d of todo) {
+      // One at a time: Sarvam rate-limits, and this is a one-off.
+      const r = await service.reviewDeal(d.zohoId, {}).catch((err) => ({ outcome: 'failed', error: err.message }));
+      tally[r.outcome] = (tally[r.outcome] || 0) + 1;
+      console.log(`  ${d.zohoId}  ${r.outcome}${r.error ? ` — ${r.error}` : ''}`);
+    }
+    console.log('done:', tally);
+    return;
+  }
+
   if (flag('--list-due')) {
     const due = await service.dueDeals({ limit: Number(opt('--limit', 50)) });
     console.log(`${due.length} deal(s) due:`);
@@ -110,7 +144,7 @@ async function run() {
   }
 
   const id = opt('--deal');
-  if (!id) throw new Error('Pass --deal <zohoId>, --pending or --list-due');
+  if (!id) throw new Error('Pass --deal <zohoId>, --pending, --closed or --list-due');
   const r = await service.reviewDeal(id, { force: flag('--force'), dryRun: flag('--dry-run'), log: console.log });
   console.log(`outcome: ${r.outcome}${r.error ? ` — ${r.error}` : ''}`);
   if (r.error === 'Deal not found') {
