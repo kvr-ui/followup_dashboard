@@ -38,7 +38,11 @@ function shouldTranscribe(call) {
   return call.outcome === 'won';
 }
 
-/** Resolve a Bigin contact id to a phone (our leads DB first, then Bigin). */
+/**
+ * Resolve a Bigin contact id to a phone (our leads DB first, then Bigin).
+ * null = there is no phone; { failed: true } = Bigin could not be read, so we
+ * don't know — the caller must not treat that as "no phone".
+ */
 async function contactPhone(contactId, fallbackName) {
   if (!contactId) return null;
 
@@ -52,7 +56,8 @@ async function contactPhone(contactId, fallbackName) {
   if (phone) return { phone, name: who.name || fallbackName || null };
 
   const c = await zoho.getContact(contactId); // throttled + cached
-  if (c.ok && c.phone) return { phone: c.phone, name: c.name || fallbackName || null };
+  if (!c.ok) return { failed: true, phone: null, name: fallbackName || null };
+  if (c.phone) return { phone: c.phone, name: c.name || fallbackName || null };
   return null;
 }
 
@@ -207,6 +212,9 @@ function pitchFrom(rec, names) {
  *
  * A closed deal needs the record for products regardless, so the others are
  * free — one API call either way.
+ *
+ * When that read FAILS, every field that depended on it is left out of the
+ * result (not returned as null/[]), so the caller keeps what is already stored.
  */
 async function hydrate(raw, outcome) {
   const owner = raw.Owner || {};
@@ -221,6 +229,7 @@ async function hydrate(raw, outcome) {
   let products = [];
   const names = await pitchApiNames();
   let pitch = pitchFrom(raw, names);
+  let readFailed = false;
 
   // The poll path seeds the cache, so the webhook path usually pays nothing.
   if (email && ownerId) ownerCache.set(ownerId, { email, name });
@@ -252,19 +261,29 @@ async function hydrate(raw, outcome) {
       if (needInstallment) installment = cleanMoney(rec.Installment);
       if (needPitch) pitch = pitchFrom(rec, names);
       if (needProducts) products = productsFromRecord(rec);
+    } else {
+      readFailed = true;
     }
   }
 
-  return {
+  const fields = {
     ownerEmail: email,
     ownerName: name,
     products,
     upScale,
     installment,
-    pitch,
     // A won deal has no loss reason, whatever Bigin has lying in the field.
     lostReason: outcome === 'lost' ? reason : null,
   };
+  if (readFailed) {
+    if (needOwner) delete fields.ownerEmail;
+    if (!name) delete fields.ownerName;
+    if (needProducts) delete fields.products;
+    if (needUpScale) delete fields.upScale;
+    if (needInstallment) delete fields.installment;
+    if (needReason) delete fields.lostReason;
+  }
+  return { fields, pitch };
 }
 
 /**
@@ -284,14 +303,9 @@ async function upsertDeal(raw, source = 'poll') {
     name: raw.Deal_Name || null,
     stage: raw.Stage || null,
     outcome,
-    products: extra.products,
     closingDate: raw.Closing_Date || null,
     amount: Number(raw.Amount) || 0,
-    lostReason: extra.lostReason,
-    upScale: extra.upScale,
-    installment: extra.installment,
-    ownerName: extra.ownerName,
-    ownerEmail: extra.ownerEmail,
+    ...extra.fields, // products, lostReason, upScale, installment, owner — only what is known
     contactId: contactId ? String(contactId) : null,
     contactName: (resolved && resolved.name) || (raw.Contact_Name && raw.Contact_Name.name) || null,
     contactPhone: (resolved && resolved.phone) || null,
@@ -299,6 +313,17 @@ async function upsertDeal(raw, source = 'poll') {
     modifiedTime: raw.Modified_Time ? new Date(raw.Modified_Time) : new Date(),
     source,
   };
+
+  // The contact read failed: keep the stored phone, unless the deal has moved to
+  // a different contact — then the stored phone belongs to someone else.
+  if (resolved && resolved.failed) {
+    const prev = await Deal.findOne({ zohoId: doc.zohoId }, { contactId: 1 }).lean();
+    if (!prev || prev.contactId === doc.contactId) {
+      delete doc.contactPhone;
+      delete doc.contactPhoneKey;
+      if (!doc.contactName) delete doc.contactName;
+    }
+  }
 
   // Only when Bigin sent it, so a thin record never blanks a known date.
   if (raw.Created_Time) doc.createdTime = new Date(raw.Created_Time);
