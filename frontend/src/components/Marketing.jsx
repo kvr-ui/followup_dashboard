@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
-import { useLoad } from '../useLoad';
+import { useLoad, useSyncReload } from '../useLoad';
 import LoadScope from './ui/LoadScope';
 import DateRangeBar from './DateRangeBar';
 import PageHeader from './ui/PageHeader';
@@ -152,6 +152,7 @@ export default function Marketing() {
   useEffect(() => {
     loadHistory();
   }, [loadHistory]);
+  useSyncReload(loadHistory);
 
   // While a sync is in flight, poll the audit trail; when it stops running,
   // reload the figures once — a finished sync has just rewritten them.
@@ -498,18 +499,19 @@ export default function Marketing() {
 
           {/* ---------------- Sync ---------------- */}
           <Section
-            title="Sync"
+            title="Full sync"
+            meta="Re-reads everything for the dates above, in a few minutes. Once every 30 minutes at most. For today’s figures, use Sync at the top."
             actions={
               <button onClick={syncNow} disabled={syncBusy || running}>
                 <Icon name="refresh" size={14} />
-                {running ? 'Syncing…' : syncBusy ? 'Starting…' : 'Sync now'}
+                {running ? 'Syncing…' : syncBusy ? 'Starting…' : 'Run full sync'}
               </button>
             }
           >
             {history && !history.configured && (
               <p className="hint">
                 Meta is not configured on the server (META_ACCESS_TOKEN / META_AD_ACCOUNT_ID), so
-                &ldquo;Sync now&rdquo; will be refused.
+                a sync will be refused.
               </p>
             )}
             {syncErr && <div className="error">{syncErr}</div>}

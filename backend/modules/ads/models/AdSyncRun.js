@@ -7,11 +7,12 @@ const { applyJsonTransform, model } = require('./_shared');
 // dashboard's SyncState — SyncState is a per-job cursor that moves forward,
 // this is an append-only log of what each run did.
 const adSyncRunSchema = new mongoose.Schema({
-  // campaigns | adsets | ads | creatives | insights | leads | all
+  // campaigns | adsets | ads | creatives | insights | leads | all | quick
   resource: { type: String, required: true },
   status: { type: String, required: true }, // running | success | error
   recordsUpserted: { type: Number, default: 0 },
   error: String,
+  rateLimited: Boolean, // Meta answered "too many requests": every sync button pauses
   startedAt: { type: Date, default: Date.now },
   finishedAt: Date,
 });

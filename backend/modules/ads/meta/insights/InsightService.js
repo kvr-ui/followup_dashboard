@@ -8,6 +8,7 @@ const { numberOr, toNumber } = require('../utils/normalize');
  * @property {string} to Inclusive end date, `YYYY-MM-DD`.
  * @property {InsightLevel} [level] Aggregation level. Defaults to `campaign`.
  * @property {string[]} [fields] Override the default set of requested metric fields.
+ * @property {number} [timeIncrement] Days per row: 1 gives one row per day. Default: one row for the range.
  * @property {string[]} [breakdowns] Meta breakdowns (e.g. `["age", "gender"]`).
  */
 
@@ -84,6 +85,7 @@ class InsightService {
       fields,
       level: query.level ?? 'campaign',
       time_range: JSON.stringify({ since: query.from, until: query.to }),
+      time_increment: query.timeIncrement,
       breakdowns: query.breakdowns?.length ? query.breakdowns.join(',') : undefined,
       limit: 500,
     });

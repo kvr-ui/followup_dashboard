@@ -75,6 +75,7 @@ async function runTracked(resource, fn, options = {}) {
     await AdSyncRun.findByIdAndUpdate(run._id, {
       status: 'success',
       recordsUpserted: countOf(result),
+      ...(result && result.rateLimited ? { rateLimited: true } : {}),
       finishedAt: new Date(),
     });
     return result;
@@ -84,6 +85,7 @@ async function runTracked(resource, fn, options = {}) {
     await AdSyncRun.findByIdAndUpdate(run._id, {
       status: 'error',
       error: message,
+      ...(meta.isRateLimitError(err) ? { rateLimited: true } : {}),
       finishedAt: new Date(),
     });
     throw err;
@@ -119,9 +121,15 @@ async function rebuildCplCache() {
 // is in flight would have both racing on the same insight rows.
 let syncInProgress = false;
 
-/** Is a full sync running right now? */
+// The Sync button's short run, while it is out. See syncNow.
+let quickRun = null;
+
+// How the last run ended, full or quick, for the Sync button to report.
+let lastOutcome = { at: 0, error: null, skipped: [] };
+
+/** Is any sync, full or quick, running right now? */
 function isSyncing() {
-  return syncInProgress;
+  return syncInProgress || Boolean(quickRun);
 }
 
 async function runSyncAll(range) {
@@ -188,16 +196,174 @@ async function syncAll(range) {
   const window = { ...defaultInsightRange(), ...(range || {}) };
 
   syncInProgress = true;
+  let startedAt = Date.now();
   try {
-    return await runTracked('all', () => runSyncAll(window), { retry: false });
+    // Wait for a quick run rather than refuse: the daily sync must not lose its
+    // turn because somebody had just pressed Sync.
+    if (quickRun) await quickRun;
+    startedAt = Date.now();
+    const result = await runTracked('all', () => runSyncAll(window), { retry: false });
+    lastOutcome = { at: startedAt, error: null, skipped: [] };
+    return result;
+  } catch (err) {
+    lastOutcome = { at: startedAt, error: describe(err), skipped: [] };
+    throw err;
   } finally {
     syncInProgress = false;
   }
 }
 
+// ---------------------------------------------------------------------------
+// Limits on the two buttons
+// ---------------------------------------------------------------------------
+//
+// Read from the AdSyncRun history, not kept in memory: a restart must not reset
+// them, and every server on this database (beta, production) uses the same Meta
+// ad accounts. The daily sync is not held back by either.
+
+const FULL_SYNC_GAP_MS = 30 * 60 * 1000;
+const THROTTLE_PAUSE_MS = 5 * 60 * 1000;
+
+const minutes = (n) => (n === 1 ? '1 minute' : `${n} minutes`);
+
+/** Why no sync may be started now because Meta is throttling us, or null. */
+async function throttlePause(now = Date.now()) {
+  const run = await AdSyncRun.findOne({
+    rateLimited: true,
+    finishedAt: { $gt: new Date(now - THROTTLE_PAUSE_MS) },
+  })
+    .sort({ finishedAt: -1 })
+    .lean();
+  if (!run) return null;
+  const waitMs = Math.min(new Date(run.finishedAt).getTime() + THROTTLE_PAUSE_MS - now, THROTTLE_PAUSE_MS);
+  return {
+    waitMs,
+    message: `Meta is limiting requests right now. Try again in ${minutes(Math.ceil(waitMs / 60000))}.`,
+  };
+}
+
+/**
+ * Why a full sync may not be started by hand now, or null. Every attempt counts,
+ * failed ones too: on 12 Dec 2026 it was repeated attempts that got us throttled.
+ */
+async function fullSyncPause(now = Date.now()) {
+  const paused = await throttlePause(now);
+  if (paused) return paused;
+
+  const run = await AdSyncRun.findOne({ resource: 'all' }).sort({ startedAt: -1 }).lean();
+  if (!run) return null;
+  const ago = Math.max(0, now - new Date(run.startedAt).getTime());
+  if (ago >= FULL_SYNC_GAP_MS) return null;
+
+  const waitMs = FULL_SYNC_GAP_MS - ago;
+  const mins = Math.floor(ago / 60000);
+  const did = { success: 'ran', error: 'failed' }[run.status] || 'started';
+  return {
+    waitMs,
+    message:
+      `Full sync ${did} ${mins ? minutes(mins) : 'less than a minute'} ago. ` +
+      `Try again in ${minutes(Math.ceil(waitMs / 60000))}, or use Sync for today's figures.`,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Quick sync — the Sync button
+// ---------------------------------------------------------------------------
+
+// Pressing Sync again this soon shows the figures just fetched. Meta throttles the
+// ad account when it is asked too often (12 Dec 2026), and then nobody gets any.
+const FRESH_MS = 60 * 1000;
+const LEAD_LOOKBACK_MS = 2 * 86400000;
+
+/** A failed run, in words an admin can act on. */
+function describe(err) {
+  if (meta.isRateLimitError(err)) return 'Meta is limiting requests right now. Try again in 5 minutes.';
+  return err instanceof Error ? err.message : String(err);
+}
+
+/** This month so far, and always the last 7 days: what Meta may still be changing. */
+function quickRange(now = Date.now()) {
+  const to = istDayKey(now);
+  const week = istDayKey(now - 6 * 86400000);
+  const month = `${to.slice(0, 7)}-01`;
+  return { from: week < month ? week : month, to };
+}
+
+/**
+ * What can have moved since the last full sync: campaign status and budgets, spend,
+ * and new leads. Creatives and older days stay with the full sync.
+ * Resolves to the best-effort parts that failed.
+ */
+async function runQuickSync() {
+  const range = { ...quickRange(), bulk: true };
+  await syncCampaigns();
+  await syncAdsets();
+
+  // Settled, not raced: nothing may still be writing once the run is reported over.
+  const parts = [
+    ['account spend', syncInsights({ ...range, level: 'account' }), true],
+    ['campaign spend', syncInsights({ ...range, level: 'campaign' }), true],
+    ['spend per ad', syncInsights({ ...range, level: 'ad' }), false],
+    ['new leads', syncAllLeads({ sinceMs: Date.now() - LEAD_LOOKBACK_MS }), false],
+  ];
+  const results = await Promise.allSettled(parts.map(([, work]) => work));
+
+  const skipped = [];
+  let failure = null;
+  let rateLimited = false;
+  results.forEach((r, i) => {
+    if (r.status === 'fulfilled') return;
+    const [name, , required] = parts[i];
+    console.warn(`[ads sync] quick: ${name} failed:`, r.reason && r.reason.message);
+    if (meta.isRateLimitError(r.reason)) rateLimited = true;
+    if (required) failure = failure || r.reason;
+    else skipped.push(name);
+  });
+  // A throttle outranks any other failure: it is the one that must pause the buttons.
+  if (failure) throw rateLimited ? results.find((r) => meta.isRateLimitError(r.reason)).reason : failure;
+
+  await rebuildCplCache();
+  return { skipped, rateLimited, records: results.reduce((sum, r) => sum + countOf(r.value), 0) };
+}
+
+/**
+ * Fetch the current figures from Meta now. Never waits and never throws; watch
+ * syncStatus() for the end of the run.
+ * @returns {'started'|'running'|'fresh'}
+ */
+function syncNow() {
+  if (isSyncing()) return 'running';
+  if (!lastOutcome.error && Date.now() - lastOutcome.at < FRESH_MS) return 'fresh';
+
+  const startedAt = Date.now();
+  quickRun = runTracked('quick', runQuickSync, { retry: false })
+    .then(
+      ({ skipped }) => {
+        lastOutcome = { at: startedAt, error: null, skipped };
+      },
+      (err) => {
+        lastOutcome = { at: startedAt, error: describe(err), skipped: [] };
+      }
+    )
+    .finally(() => {
+      quickRun = null;
+    });
+  return 'started';
+}
+
+/** Is a sync running, and how did the last one end? In memory, so only this process's runs. */
+function syncStatus() {
+  return { running: isSyncing(), error: lastOutcome.error, skipped: lastOutcome.skipped };
+}
+
 module.exports = {
   syncAll,
   runTracked,
+  syncNow,
+  syncStatus,
+  throttlePause,
+  fullSyncPause,
+  quickRange,
   isSyncing,
   SyncInProgressError,
   defaultInsightRange,

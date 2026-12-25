@@ -49,7 +49,8 @@ export default function Calls() {
   // pages rather than one mixed list.
   const [outcome, setOutcome] = useState('won');
   const [reason, setReason] = useState('');       // filter by why it was lost
-  const [search, setSearch] = useState('');
+  const [searchText, setSearchText] = useState(''); // what is typed in the box
+  const [search, setSearch] = useState('');         // what is applied (Enter / Apply)
   const [from, setFrom] = useState('');           // deal closed between…
   const [to, setTo] = useState('');
   const [status, setStatus] = useState('');       // transcription state
@@ -62,22 +63,29 @@ export default function Calls() {
   const [loading, run, failed] = useLoad();
   const [error, setError] = useState('');
 
-  // Everything the journeys query filters on. Typed fields (search, amounts) are
-  // NOT in here — they apply on Enter/Apply, so we don't refetch on every keypress.
-  const auto = [owner, outcome, reason, from, to, status, minDuration, minCalls, hasCalls, upsold];
+  // Everything the journeys query filters on. `search` is the APPLIED text, not
+  // `searchText`, so we don't refetch on every keypress.
+  const auto = [owner, outcome, reason, search, from, to, status, minDuration, minCalls, hasCalls, upsold];
 
   // `outcome` is the tab, not a filter — it's always set, so counting it would
   // show "Clear (1)" on a page with nothing filtered, and clearing it would
   // leave the tab bar pointing at nothing.
   const activeCount = [
-    owner, reason, search, from, to, status, minDuration, minCalls, hasCalls, upsold,
+    owner, reason, search || searchText, from, to, status, minDuration, minCalls, hasCalls, upsold,
   ].filter(Boolean).length;
 
   function clearAll() {
-    setOwner(''); setReason(''); setSearch('');
+    setOwner(''); setReason(''); setSearch(''); setSearchText('');
     setFrom(''); setTo('');
     setStatus(''); setMinDuration(''); setMinCalls(''); setHasCalls(''); setUpsold('');
     setPage(1);
+  }
+
+  // Enter / Apply. A new search refetches through the effect below (from page 1);
+  // an unchanged one is a plain refresh.
+  function apply() {
+    if (searchText !== search) setSearch(searchText);
+    else load();
   }
 
   function load() {
@@ -279,10 +287,10 @@ export default function Calls() {
         <label>
           Search lead
           <input
-            value={search}
+            value={searchText}
             placeholder="name or phone…"
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && load()}
+            onChange={(e) => setSearchText(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && apply()}
           />
         </label>
         {/* The tabs are the outcome now — no dropdown. "Lost because" only
@@ -374,7 +382,7 @@ export default function Calls() {
           </select>
         </label>
 
-        <button onClick={load} disabled={loading}>
+        <button onClick={apply} disabled={loading}>
           {loading ? 'Loading…' : 'Apply'}
         </button>
         {activeCount > 0 && (

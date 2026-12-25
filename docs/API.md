@@ -88,6 +88,8 @@ Three access levels appear below, copied from the router that enforces each one:
   - `PUT /api/ads/campaign-aliases/:key` — Change what an existing alias points at.
   - `DELETE /api/ads/campaign-aliases/:key` — Untriage a UTM string — put it back on the unresolved worklist.
   - `GET /api/ads/sync/history` — The sync audit trail, newest first — plus whether one is running right now.
+  - `POST /api/ads/sync/now` — The Sync button: fetch this month (and the last 7 days) from Meta, in seconds.
+  - `GET /api/ads/sync/now` — Whether a sync is running, how the last one ended, and how old the figures are.
   - `POST /api/ads/sync` — Start a full Meta sync now. Answers 202 once the run has STARTED, not when it finishes.
 - [Web lead ingest](#web-lead-ingest)
   - `POST /api/leads/web` — Capture a landing-page lead with the UTM tags from the click URL.
@@ -529,7 +531,7 @@ Every person the dashboard knows about — anyone with a follow-up task, a web o
 | `pitchedFrom / pitchedTo` | YYYY-MM-DD | Latest pitch date window, both inclusive; leads without a pitch date never match. |
 | `course` | string | One of `facets.courses[].name` (matches any of the lead's deals), or `__none`. |
 | `pitchResult` | string | AI pitch review result: `complete`, `partial`, `incomplete`, `unverified`, or `__none` (pitched, not reviewed yet). Counts in `facets.byPitchResult`. |
-| `temperature` | string | AI lead temperature: `hot`, `warm`, `cold`, or `__none` (pitched, no temperature yet). Counts in `facets.byTemperature`. A row's verdicts are in `pitchReview: { result, temperature, score }` (null when no deal of the lead is reviewed; an open deal's review wins, then the newest). |
+| `temperature` | string | AI lead temperature: `hot`, `warm`, `cold`, or `__none` (pitched, no temperature yet). Counts in `facets.byTemperature`. Each row carries `pitchReview: { result, temperature, score }` or null. |
 | `sort` | string | lastActivity (default) \| created \| nextFollowUp \| name |
 | `page` | number | Default 1. |
 | `limit` | number | Default 50, capped at 200. |
@@ -799,7 +801,7 @@ Served by `backend/modules/deals/services/pitchReport.js`.
 
 **Any logged-in user.** The AI pitch review of one pitched deal: the completion flag, script adherence, risk flags and the next-call plan.
 
-> Built by a background worker (PITCH_REVIEW_ENABLED) for every OPEN deal marked Pitched, from the lead's call transcripts and the reps' Bigin call notes, judged against the script for the deal's product (picked from Course Category by `pitchReview/playbook/products.json`: F2F, Online Live, School Foundation). `product` is that product's key and `productLabel` its name; `courseTrack` is the student's level (ca_inter | ca_foundation | foundation_school | other | unknown). Bigin is only read, never written. `pitchCompletion` (complete | partial | incomplete | unverified) and `scriptAdherence` (0-100) are computed by fixed rules from the stage coverage, not chosen by the model. `review` is null until the first review. Reps: their own deals only.
+> Built by a background worker (PITCH_REVIEW_ENABLED) for every OPEN deal marked Pitched, from the lead's call transcripts and the reps' Bigin call notes, judged against the script for the deal's product (picked from Course Category by pitchReview/playbook/products.json: F2F, Online Live, School Foundation); `product` / `productLabel` name it, and `courseTrack` is the student's level. Bigin is only read, never written. `pitchCompletion` (complete | partial | incomplete | unverified) and `scriptAdherence` (0-100) are computed by fixed rules from the stage coverage, not chosen by the model. `review` is null until the first review. Reps: their own deals only.
 
 **Request**
 
@@ -3151,11 +3153,88 @@ const json = await res.json();
 
 Served by `backend/modules/ads/routes/ads.js`.
 
+### `POST /api/ads/sync/now`
+
+**Admin only.** The Sync button: fetch this month (and the last 7 days) from Meta, in seconds.
+
+> Answers 202 at once; poll GET /api/ads/sync/now until `running` is false. `state` is "started", "running" (joined a sync already out) or "fresh" (synced under a minute ago).
+
+**Request**
+
+```bash
+curl -X POST 'http://localhost:3000/api/ads/sync/now' \
+  -H 'Authorization: Bearer <YOUR_TOKEN>'
+```
+
+```js
+const res = await fetch('/api/ads/sync/now', {
+  method: 'POST',
+  headers: {
+    Authorization: `Bearer ${token}`,
+  },
+});
+const json = await res.json();
+```
+
+**Response** `200`
+
+```json
+{
+  "success": true,
+  "state": "started"
+}
+```
+
+**Errors**
+
+| Status | Message |
+| --- | --- |
+| `429` | Meta is limiting requests right now. Try again in 5 minutes. |
+| `503` | Meta is not configured (set META_ACCESS_TOKEN and META_AD_ACCOUNT_ID). |
+
+Served by `backend/modules/ads/routes/ads.js`.
+
+### `GET /api/ads/sync/now`
+
+**Admin only.** Whether a sync is running, how the last one ended, and how old the figures are.
+
+> `skipped` names parts that could not be refreshed although the spend was.
+
+**Request**
+
+```bash
+curl 'http://localhost:3000/api/ads/sync/now' \
+  -H 'Authorization: Bearer <YOUR_TOKEN>'
+```
+
+```js
+const res = await fetch('/api/ads/sync/now', {
+  headers: {
+    Authorization: `Bearer ${token}`,
+  },
+});
+const json = await res.json();
+```
+
+**Response** `200`
+
+```json
+{
+  "success": true,
+  "running": false,
+  "error": null,
+  "skipped": [],
+  "lastSyncedAt": "2026-12-25T13:32:00.000Z"
+}
+```
+
+Served by `backend/modules/ads/routes/ads.js`.
+
 ### `POST /api/ads/sync`
 
 **Admin only.** Start a full Meta sync now. Answers 202 once the run has STARTED, not when it finishes.
 
-> A full sync runs for minutes; holding the request open would hit every proxy timeout between here and the browser. Watch GET /api/ads/sync/history instead. Rate-limited to 5 requests per 5 minutes.
+> A full sync runs for minutes; holding the request open would hit every proxy timeout between here and the browser. Watch GET /api/ads/sync/history instead. At most once every 30 minutes, counted from the last attempt on any server sharing the database.
 
 **Request body (JSON)**
 
@@ -3201,7 +3280,7 @@ const json = await res.json();
 | --- | --- |
 | `400` | Provide both 'from' and 'to', or neither. |
 | `409` | A sync is already in progress. Try again once it finishes. |
-| `429` | Sync requested too frequently. Please wait a few minutes. |
+| `429` | Full sync ran 10 minutes ago. Try again in 20 minutes, or use Sync for today's figures. |
 | `503` | Meta is not configured (set META_ACCESS_TOKEN and META_AD_ACCOUNT_ID). |
 
 Served by `backend/modules/ads/routes/ads.js`.

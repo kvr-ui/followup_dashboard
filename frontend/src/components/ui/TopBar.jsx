@@ -1,4 +1,5 @@
 import Icon from './Icon';
+import SyncButton from './SyncButton';
 
 function initials(name) {
   return String(name || '?')
@@ -16,6 +17,7 @@ export default function TopBar({ user, onLogout, onHome, children }) {
         <img src="/logo.png" alt="FOCAS" />
       </button>
       <div className="top-bar-center">{children}</div>
+      {user.role === 'admin' && <SyncButton />}
       <div className="user-box">
         <span className="avatar" aria-hidden="true">{initials(user.name)}</span>
         <span className="who-mini">

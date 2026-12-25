@@ -1,3 +1,5 @@
+import { responseCache } from './responseCache';
+
 const TOKEN_KEY = 'fd_token';
 
 export function getToken() {
@@ -5,12 +7,24 @@ export function getToken() {
 }
 
 export function setToken(token) {
+  responseCache.clear(); // never show one user's figures to the next
   if (token) localStorage.setItem(TOKEN_KEY, token);
   else localStorage.removeItem(TOKEN_KEY);
 }
 
 // Thin fetch wrapper that attaches the auth token and parses JSON.
-export async function api(path, { method = 'GET', body, headers = {} } = {}) {
+export async function api(path, options = {}) {
+  if (!options.method || options.method === 'GET') {
+    return responseCache.get(path, () => request(path, options));
+  }
+  try {
+    return await request(path, options);
+  } finally {
+    responseCache.clear(); // a write can change any figure
+  }
+}
+
+async function request(path, { method = 'GET', body, headers = {} } = {}) {
   const opts = { method, headers: { ...headers } };
   const token = getToken();
   if (token) opts.headers.Authorization = `Bearer ${token}`;

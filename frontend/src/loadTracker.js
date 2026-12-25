@@ -51,36 +51,84 @@ export function createLoadTracker(toast, { showAfter = SHOW_AFTER_MS } = {}) {
  * After a failure the view still holds the previous filter's data, so `setFailed`
  * tells it to hide the figures. The data itself is kept: the filter dropdowns are
  * built from it, and emptying them would leave no way back.
+ *
+ * With a `cache` (responseCache.js), a request answered in the last few minutes is
+ * shown at once and refreshed quietly behind. Asking again for what is already on
+ * screen — the Refresh button — always loads visibly.
  */
-export function createLatestRunner(tracker, { setLoading, setFailed }) {
+export function createLatestRunner(tracker, { setLoading, setFailed }, cache = null) {
   const key = {};
   let latest = 0;
   let loadedBefore = false;
+  let shown = null; // the cache key of what is on screen
+  let last = null; // the newest request, for reload()
+  let visible = false; // the newest request is covering the view
+  let good = false; // what is on screen answers the newest request
 
-  return {
-    async run(fetcher, onData, onError) {
+  const runner = {
+    async run(fetcher, onData, onError, { behind = false } = {}) {
       const mine = ++latest;
-      setLoading(true);
-      tracker.begin(key);
+      last = [fetcher, onData, onError];
+      const stored = cache ? cache.peek(fetcher) : null;
+      const fromCache = Boolean(!behind && stored && stored.data && stored.key !== shown);
+      const quiet = behind || fromCache;
+      visible = !quiet;
+      if (!behind) good = false;
+      if (fromCache) {
+        tracker.end(key); // an earlier, visible load is no longer wanted
+        setLoading(false);
+        const old = await stored.data;
+        if (mine !== latest) return;
+        shown = stored.key;
+        onData(old);
+        onError('');
+        setFailed(false);
+        loadedBefore = true;
+        good = true;
+      } else if (!behind) {
+        setLoading(true);
+        tracker.begin(key);
+      }
       let data = null;
       let error = '';
       try {
-        data = await fetcher();
+        data = await (cache ? cache.record(fetcher) : fetcher());
       } catch (e) {
         error = (e && e.message) || 'Something went wrong';
       }
       if (mine !== latest) return;
-      if (!error) onData(data);
+      if (!error) {
+        shown = stored && stored.key;
+        onData(data);
+        good = true;
+      }
+      visible = false;
+      if (quiet) {
+        // The figures on screen are for this very filter, only minutes old: keep them.
+        if (error) onError(`Showing figures from a few minutes ago. Could not refresh: ${error}`);
+        else if (behind) onError('');
+        return;
+      }
       setFailed(Boolean(error));
       onError(error);
       setLoading(false);
       tracker.end(key, { updated: loadedBefore && !error, error });
       loadedBefore = true;
     },
+    /**
+     * Ask again for what is on screen. The figures stay up while it runs, unless
+     * there are none to keep: still loading, or failed.
+     */
+    reload() {
+      if (!last) return Promise.resolve();
+      return runner.run(...last, { behind: good && !visible });
+    },
     /** The view is gone: drop whatever is still on its way. */
     cancel() {
       latest += 1;
+      last = null;
       tracker.end(key);
     },
   };
+  return runner;
 }

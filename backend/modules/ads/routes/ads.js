@@ -36,7 +36,14 @@ const Task = require('../../../models/Task');
 const Deal = require('../../calls/models/Deal');
 
 const meta = require('../services/metaClient');
-const { syncAll, isSyncing } = require('../services/syncAll');
+const {
+  syncAll,
+  syncNow,
+  syncStatus,
+  isSyncing,
+  throttlePause,
+  fullSyncPause,
+} = require('../services/syncAll');
 const cplCache = require('../services/cplCache');
 const { phoneFromFieldData } = require('../services/leadLinker');
 const { getSourceRollup } = require('../services/sourceRollup');
@@ -896,9 +903,8 @@ router.get('/reconciliation', async (req, res) => {
 // Sync
 // ---------------------------------------------------------------------------
 
-// A full sync hammers the Meta Graph API for tens of days across five resources.
-// `isSyncing()` already refuses a concurrent run; this stops an admin leaning on
-// the button from queueing up back-to-back runs the moment each one finishes.
+// For the Conversions API sweep. The two Meta sync buttons have their own limits,
+// kept in the database: see throttlePause and fullSyncPause in services/syncAll.js.
 const syncLimiter = rateLimit({
   windowMs: 5 * 60_000,
   max: 5,
@@ -929,6 +935,59 @@ router.get('/sync/history', async (req, res) => {
   }
 });
 
+/** 429 with the reason and how long to wait. */
+function tooSoon(res, pause) {
+  res.set('Retry-After', String(Math.ceil(pause.waitMs / 1000)));
+  return fail(res, 429, pause.message);
+}
+
+/** When the figures were last read from Meta, by any server sharing this database. */
+async function lastSyncedAt() {
+  const run = await AdSyncRun.findOne(
+    { resource: { $in: ['all', 'quick'] }, status: 'success' },
+    { startedAt: 1 }
+  )
+    .sort({ startedAt: -1 })
+    .lean();
+  return run ? run.startedAt : null;
+}
+
+/** GET /api/ads/sync/now — is a sync running, how did the last end, how old are the figures. */
+router.get('/sync/now', async (req, res) => {
+  try {
+    // The time first: a run ending in between then reads as still running, and the
+    // next poll is right. The other way round would pair "done" with the old time.
+    const at = await lastSyncedAt();
+    return res.json({ success: true, ...syncStatus(), lastSyncedAt: at });
+  } catch (err) {
+    return serverError(res, 'read the sync status', err);
+  }
+});
+
+/**
+ * POST /api/ads/sync/now — the Sync button: this month's figures, in seconds.
+ *
+ * Answers 202 at once; watch GET /sync/now for the end. Joining a run already out,
+ * or arriving within a minute of the last one, is a success and not a refusal:
+ * either way the caller is about to see current figures. That is also what limits
+ * the calls to Meta, so there is no per-IP limiter here.
+ */
+router.post('/sync/now', async (req, res) => {
+  if (!meta.isConfigured()) {
+    return fail(res, 503, 'Meta is not configured (set META_ACCESS_TOKEN and META_AD_ACCOUNT_ID).');
+  }
+  try {
+    const pause = await throttlePause();
+    if (pause && !isSyncing()) return tooSoon(res, pause);
+  } catch (err) {
+    return serverError(res, 'start the sync', err);
+  }
+  const state = syncNow();
+  // Google's figures are read live but kept for 10 minutes; Sync means now.
+  if (state === 'started') googleAds.resetCache();
+  return res.status(202).json({ success: true, state });
+});
+
 /**
  * POST /api/ads/sync — start a full sync now.
  *
@@ -938,14 +997,17 @@ router.get('/sync/history', async (req, res) => {
  * was in fact still running happily. Progress is read from /sync/history, which
  * is what the AdSyncRun trail is for.
  *
- * The two refusals are both checked BEFORE the run is fired, and there is no
- * `await` between the check and the call. That is what makes the guard sound:
+ * At most once every 30 minutes, and never while Meta is throttling us; both are
+ * read from the sync history (fullSyncPause).
+ *
+ * "Already running" is checked last, BEFORE the run is fired, and there is no
+ * `await` between that check and the call. That is what makes the guard sound:
  * `syncAll` flips its in-progress flag synchronously, so on a single-threaded
  * event loop a second request either sees the flag already set (409) or has not
  * started yet. Checking after the fact instead would mean discovering the
  * conflict inside a promise we are no longer allowed to answer from.
  */
-router.post('/sync', syncLimiter, (req, res) => {
+router.post('/sync', async (req, res) => {
   const body = req.body && typeof req.body === 'object' ? req.body : {};
 
   // A partial range is a caller bug, not a default to be guessed at: syncing
@@ -972,12 +1034,22 @@ router.post('/sync', syncLimiter, (req, res) => {
     );
   }
 
+  let pause = null;
+  try {
+    // Not while one is running here: "already in progress" is the better answer.
+    if (!isSyncing()) pause = await fullSyncPause();
+  } catch (err) {
+    return serverError(res, 'start the sync', err);
+  }
+
   if (isSyncing()) {
     return res.status(409).json({
       success: false,
       message: 'A sync is already in progress. Try again once it finishes.',
     });
   }
+
+  if (pause) return tooSoon(res, pause);
 
   const startedAt = new Date();
 

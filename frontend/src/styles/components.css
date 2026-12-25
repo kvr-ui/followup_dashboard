@@ -360,17 +360,74 @@ table.data-table th.num {
 .toast-error { border-color: var(--red-soft); background: #fffafa; }
 .toast-error .toast-icon { background: var(--red); }
 .toast-info .toast-icon { background: var(--accent); }
+/* Loading: a small navy pill, sized to its text, with a ring in the brand green
+   and a light sweeping along the bottom edge. */
 .toast-loading {
+  position: relative;
+  overflow: hidden;
+  align-self: center;
+  align-items: center;
+  /* Below the header, level with the page title, so it never covers the search. */
+  margin-top: calc(var(--header-h) - 0.5rem);
+  gap: 0.65rem;
+  padding: 0.55rem 1.15rem 0.55rem 0.7rem;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--nav-bg), var(--accent));
+  box-shadow: 0 10px 28px -8px rgba(15, 0, 152, 0.5);
+  color: #fff;
+  font-size: 0.85rem;
   font-weight: 600;
+  animation: toast-pop 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.25);
 }
 .toast-loading .toast-icon {
-  border: 3px solid var(--accent-soft);
-  border-top-color: var(--accent);
+  width: 1.25rem;
+  height: 1.25rem;
+  background: conic-gradient(from 0deg, rgba(255, 255, 255, 0.12) 15%, #4ade80);
+  /* Cut the middle out, so the disc reads as a ring with a fading tail. */
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
   animation: toast-spin 0.8s linear infinite;
+}
+.toast-loading::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 45%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #4ade80, transparent);
+  animation: toast-sweep 1.4s ease-in-out infinite;
+}
+@keyframes toast-pop {
+  from {
+    transform: translateY(-10px) scale(0.92);
+    opacity: 0;
+  }
 }
 @keyframes toast-spin {
   to {
     transform: rotate(360deg);
+  }
+}
+@keyframes toast-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(225%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast-loading,
+  .toast-loading::after {
+    animation: none;
+  }
+  .toast-loading::after {
+    width: 100%;
+  }
+  .toast-loading .toast-icon {
+    animation-duration: 2.4s;
   }
 }
 .toast-msg {

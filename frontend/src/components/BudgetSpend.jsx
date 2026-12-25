@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
+import { useSyncReload } from '../useLoad';
 import PageHeader from './ui/PageHeader';
 import Section from './ui/Section';
 import DataTable from './ui/DataTable';
@@ -52,6 +53,7 @@ export default function BudgetSpend() {
   useEffect(() => {
     load();
   }, [load]);
+  useSyncReload(load);
 
   return (
     <div className="budget-spend">
@@ -152,7 +154,7 @@ function RunningCampaigns({ running }) {
   return (
     <Section
       title="Running campaigns"
-      meta={`${rows.length} active on Meta · spend as of ${formatDay(running.asOf)} (updated by the ad sync)`}
+      meta={`${rows.length} active on Meta · spend as of ${formatDay(running.asOf)} · stopped campaigns are not listed, so the month’s total below can be higher`}
       flush={rows.length > 0}
     >
       {rows.length === 0 ? (

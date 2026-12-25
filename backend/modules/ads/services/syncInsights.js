@@ -73,12 +73,18 @@ function entityIdFor(level, insight) {
  * The prune afterwards keeps the other half of delete-and-replace: an entity that
  * reported on a day and no longer does has its stale row removed.
  *
- * @param {{from:string, to:string, level?:'account'|'campaign'|'adset'|'ad'}} params
+ * `bulk` asks Meta for the whole range in one request, split into days by Meta
+ * itself: the same rows in seconds, which is what the Sync button needs. The daily
+ * full sync keeps the day-by-day reads, which stay small however long the range is.
+ *
+ * @param {{from:string, to:string, level?:'account'|'campaign'|'adset'|'ad', bulk?:boolean}} params
  * @returns {Promise<number>} rows written
  */
 async function syncInsights(params) {
   const level = params.level || 'campaign';
-  const days = eachDay(params.from, params.to);
+  const requests = params.bulk
+    ? [{ from: params.from, to: params.to, level, timeIncrement: 1 }]
+    : eachDay(params.from, params.to).map((day) => ({ from: day, to: day, level }));
 
   const [knownCampaigns, knownAdsets, knownAds] = await Promise.all([
     loadKnownIds(MetaCampaign),
@@ -88,16 +94,16 @@ async function syncInsights(params) {
 
   const rows = [];
 
-  // Phase 1 — fetch every day from Meta. No DB work in here.
-  await forEachLimit(days, DAY_CONCURRENCY, async (day) => {
-    const insights = await meta.getInsights({ from: day, to: day, level });
+  // Phase 1 — fetch everything from Meta. No DB work in here.
+  await forEachLimit(requests, DAY_CONCURRENCY, async (request) => {
+    const insights = await meta.getInsights(request);
     for (const i of insights) {
       rows.push({
         level,
         entityId: entityIdFor(level, i) || 'unknown',
         accountId: i.accountId || null,
-        dateStart: i.dateStart || day,
-        dateStop: i.dateStop || day,
+        dateStart: i.dateStart || request.from,
+        dateStop: i.dateStop || request.from,
         campaignId: keepIfKnown(i.campaignId, knownCampaigns),
         adsetId: keepIfKnown(i.adsetId, knownAdsets),
         adId: keepIfKnown(i.adId, knownAds),

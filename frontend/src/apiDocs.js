@@ -1544,6 +1544,30 @@ export const GROUPS = [
       },
       {
         method: 'POST',
+        path: '/api/ads/sync/now',
+        auth: ADMIN,
+        summary: 'The Sync button: fetch this month (and the last 7 days) from Meta, in seconds.',
+        source: 'backend/modules/ads/routes/ads.js',
+        note:
+          'Answers 202 at once; poll GET /api/ads/sync/now until `running` is false. `state` is ' +
+          '"started", "running" (joined a sync already out) or "fresh" (synced under a minute ago).',
+        response: { success: true, state: 'started' },
+        errors: [
+          ['429', 'Meta is limiting requests right now. Try again in 5 minutes.'],
+          ['503', 'Meta is not configured (set META_ACCESS_TOKEN and META_AD_ACCOUNT_ID).'],
+        ],
+      },
+      {
+        method: 'GET',
+        path: '/api/ads/sync/now',
+        auth: ADMIN,
+        summary: 'Whether a sync is running, how the last one ended, and how old the figures are.',
+        source: 'backend/modules/ads/routes/ads.js',
+        note: '`skipped` names parts that could not be refreshed although the spend was.',
+        response: { success: true, running: false, error: null, skipped: [], lastSyncedAt: '2026-12-25T13:32:00.000Z' },
+      },
+      {
+        method: 'POST',
         path: '/api/ads/sync',
         auth: ADMIN,
         summary: 'Start a full Meta sync now. Answers 202 once the run has STARTED, not when it finishes.',
@@ -1553,13 +1577,13 @@ export const GROUPS = [
         ],
         note:
           'A full sync runs for minutes; holding the request open would hit every proxy timeout ' +
-          'between here and the browser. Watch GET /api/ads/sync/history instead. Rate-limited to ' +
-          '5 requests per 5 minutes.',
+          'between here and the browser. Watch GET /api/ads/sync/history instead. At most ' +
+          'once every 30 minutes, counted from the last attempt on any server sharing the database.',
         response: { success: true, accepted: true, startedAt: '2026-08-11T09:14:22.000Z', range: null },
         errors: [
           ['400', "Provide both 'from' and 'to', or neither."],
           ['409', 'A sync is already in progress. Try again once it finishes.'],
-          ['429', 'Sync requested too frequently. Please wait a few minutes.'],
+          ['429', "Full sync ran 10 minutes ago. Try again in 20 minutes, or use Sync for today's figures."],
           ['503', 'Meta is not configured (set META_ACCESS_TOKEN and META_AD_ACCOUNT_ID).'],
         ],
       },

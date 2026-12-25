@@ -7,6 +7,7 @@ import PageHeader from './ui/PageHeader';
 import EmptyState from './ui/EmptyState';
 import Icon from './ui/Icon';
 import { api } from '../api';
+import { useSyncReload } from '../useLoad';
 import { extractTasks } from '../utils';
 import { computeSummary, applyFilters, DEFAULT_FILTERS } from '../taskStats';
 
@@ -45,6 +46,7 @@ export default function FollowUps({ isAdmin }) {
     const timer = setInterval(loadTasks, 15000);
     return () => clearInterval(timer);
   }, [loadTasks]);
+  useSyncReload(loadTasks);
 
   const summary = useMemo(() => computeSummary(tasks), [tasks]);
   const filtered = useMemo(() => applyFilters(tasks, filters), [tasks, filters]);

@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
+import { useSyncReload } from '../useLoad';
 import Section from './ui/Section';
 import DataTable from './ui/DataTable';
 import EmptyState from './ui/EmptyState';
@@ -17,18 +18,19 @@ export default function Analytics() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
 
-  async function load() {
+  const load = useCallback(async () => {
     setError('');
     try {
       setData(await api('/api/analytics'));
     } catch (err) {
       setError(err.message);
     }
-  }
+  }, []);
 
   useEffect(() => {
     load();
-  }, []);
+  }, [load]);
+  useSyncReload(load);
 
   if (error) return <div className="error">{error}</div>;
   if (!data) return <p className="subtle">Loading analytics…</p>;

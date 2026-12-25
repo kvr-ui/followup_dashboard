@@ -488,9 +488,13 @@ async function gradeAnalytics(req, res) {
     const ownerFilter = ownerScope(req);
     const dateFilter = periodFilter(req.query.period);
 
-    const [calls, eligible, recentRaw, allCalls] = await Promise.all([
+    const [calls, eligible, recentRaw, callCounts] = await Promise.all([
       Call.find({ ...outcomeFilter, ...ownerFilter, ...dateFilter, 'grade.score': { $ne: null } })
-        .select('grade agentExt ownerEmail duration leadName leadPhone deal startedAt outcome')
+        // Only what is used below: whole grades (strengths, quotes, …) made this a 6 MB read.
+        .select(
+          'grade.score grade.summary grade.breakdown.callType grade.breakdown.scores ' +
+            'agentExt ownerEmail duration leadName leadPhone deal.contactName'
+        )
         .lean(),
       Call.countDocuments({ ...outcomeFilter, ...ownerFilter, ...dateFilter, hasRecording: true, duration: { $gte: MIN_DURATION } }),
       // Last 14 days, day by day — the trend, independent of the chosen period so the
@@ -501,7 +505,7 @@ async function gradeAnalytics(req, res) {
         'grade.score': { $ne: null },
         startedAt: { $gte: new Date(Date.now() - 14 * 86400000) },
       })
-        .select('grade startedAt')
+        .select('grade.score grade.breakdown.callType startedAt')
         .lean(),
       // EVERY call in the period (any duration, graded or not) — so the scorecard can
       // show a rep's TOTAL activity next to the graded subset the score is built from.
@@ -509,9 +513,18 @@ async function gradeAnalytics(req, res) {
       // only rang: ~30% of rows are duration-0 missed/ringing events written by the
       // webhook, and counting those as "calls" is what made a fully-graded day look
       // two-thirds ungraded. They have no audio, so they can never be graded.
-      Call.find({ ...outcomeFilter, ...ownerFilter, ...dateFilter })
-        .select('agentExt ownerEmail duration')
-        .lean(),
+      // Counted in the database, per owner + extension: reading all 16k rows to count
+      // them here was the slowest part of this page.
+      Call.aggregate([
+        { $match: { ...outcomeFilter, ...ownerFilter, ...dateFilter } },
+        {
+          $group: {
+            _id: { email: '$ownerEmail', ext: '$agentExt' },
+            total: { $sum: 1 },
+            connected: { $sum: { $cond: [{ $gt: ['$duration', 0] }, 1, 0] } },
+          },
+        },
+      ]),
     ]);
 
     const agents = agentMap(); // ext -> email
@@ -560,14 +573,15 @@ async function gradeAnalytics(req, res) {
     const repMap = new Map();
     // Seed from EVERY call so a rep who made calls but has nothing graded yet still
     // shows up with their total activity (calls, not a mysteriously missing row).
-    allCalls.forEach((c) => {
+    callCounts.forEach((g) => {
+      const c = { ownerEmail: g._id.email, agentExt: g._id.ext };
       const key = repKey(c);
       if (!repMap.has(key)) {
         repMap.set(key, { key, name: nameOf(c), scores: [], total: 0, connected: 0 });
       }
       const r = repMap.get(key);
-      r.total += 1;
-      if (c.duration > 0) r.connected += 1; // rang-only calls are not conversations
+      r.total += g.total;
+      r.connected += g.connected; // rang-only calls are not counted here
     });
     // Layer the graded subset on top — this is what the score is built from.
     gradeable.forEach((c) => {
@@ -577,6 +591,8 @@ async function gradeAnalytics(req, res) {
       }
       repMap.get(key).scores.push(c.grade.score);
     });
+    const dialled = callCounts.reduce((n, g) => n + g.total, 0);
+    const connected = callCounts.reduce((n, g) => n + g.connected, 0);
     const perRep = [...repMap.values()]
       .map((r) => ({
         name: r.name,
@@ -664,8 +680,8 @@ async function gradeAnalytics(req, res) {
       coverage: {
         graded: calls.length,
         eligible,
-        noAudio: allCalls.length - allCalls.filter((c) => c.duration > 0).length,
-        dialled: allCalls.length,
+        noAudio: dialled - connected,
+        dialled,
         pct: eligible ? Math.round((calls.length / eligible) * 100) : 0,
       },
       overall: {

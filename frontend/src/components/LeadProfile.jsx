@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api';
+import { useSyncReload } from '../useLoad';
 import CallDetail from './CallDetail';
 import SubTabs from './ui/SubTabs';
 import EmptyState from './ui/EmptyState';
@@ -81,6 +82,7 @@ export default function LeadProfile({ phoneKey }) {
   }, [load]);
 
   const refetch = useCallback(() => load(false), [load]);
+  useSyncReload(refetch);
 
   if (!data) {
     if (loading) {
