@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import { useLoad } from '../useLoad';
+import LoadScope from './ui/LoadScope';
 import PageHeader from './ui/PageHeader';
 import Section from './ui/Section';
 import DataTable from './ui/DataTable';
@@ -188,18 +190,14 @@ export default function ApiUsage() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [days, setDays] = useState(30);
-  const [loading, setLoading] = useState(false);
+  const [loading, run, failed] = useLoad();
 
-  async function load(range = days, refresh = false) {
-    setLoading(true);
-    setError('');
-    try {
-      setData(await api(`/api/calls/usage?days=${range}${refresh ? '&refresh=1' : ''}`));
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
+  function load(range = days, refresh = false) {
+    return run(
+      () => api(`/api/calls/usage?days=${range}${refresh ? '&refresh=1' : ''}`),
+      setData,
+      setError
+    );
   }
 
   useEffect(() => {
@@ -211,7 +209,7 @@ export default function ApiUsage() {
   if (!data) return <p className="subtle">Loading API usage…</p>;
 
   return (
-    <>
+    <LoadScope busy={loading} failed={failed}>
       <PageHeader
         meta={<span id="status">AI provider usage and remaining balance</span>}
         actions={
@@ -235,6 +233,6 @@ export default function ApiUsage() {
       {/* Added later than the other two, so an older server that doesn't send it
           simply renders nothing here rather than crashing the tab. */}
       {data.providers.openai && <ProviderPanel provider={data.providers.openai} />}
-    </>
+    </LoadScope>
   );
 }

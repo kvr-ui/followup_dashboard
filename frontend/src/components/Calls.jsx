@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, download } from '../api';
+import { useLoad } from '../useLoad';
+import LoadScope from './ui/LoadScope';
 import CallDetail from './CallDetail';
 import LeadLink from './LeadLink';
 import PageHeader from './ui/PageHeader';
@@ -57,7 +59,7 @@ export default function Calls() {
   const [upsold, setUpsold] = useState('');       // won tab only: '' | yes | no
   const [open, setOpen] = useState({});      // expanded journeys
   const [selected, setSelected] = useState(null); // call id for the drawer
-  const [loading, setLoading] = useState(false);
+  const [loading, run, failed] = useLoad();
   const [error, setError] = useState('');
 
   // Everything the journeys query filters on. Typed fields (search, amounts) are
@@ -78,43 +80,41 @@ export default function Calls() {
     setPage(1);
   }
 
-  async function load() {
-    setLoading(true);
-    setError('');
-    try {
-      const qs = new URLSearchParams();
-      if (owner) qs.set('owner', owner);
-      if (outcome) qs.set('outcome', outcome);
-      if (reason) qs.set('reason', reason);
-      if (search) qs.set('search', search);
-      if (from) qs.set('from', from);
-      if (to) qs.set('to', to);
-      if (status) qs.set('status', status);
-      if (minDuration) qs.set('minDuration', minDuration);
-      if (minCalls) qs.set('minCalls', minCalls);
-      if (hasCalls) qs.set('hasCalls', hasCalls);
-      if (upsold) qs.set('upsold', upsold);
-      qs.set('page', String(page));
+  function load() {
+    const qs = new URLSearchParams();
+    if (owner) qs.set('owner', owner);
+    if (outcome) qs.set('outcome', outcome);
+    if (reason) qs.set('reason', reason);
+    if (search) qs.set('search', search);
+    if (from) qs.set('from', from);
+    if (to) qs.set('to', to);
+    if (status) qs.set('status', status);
+    if (minDuration) qs.set('minDuration', minDuration);
+    if (minCalls) qs.set('minCalls', minCalls);
+    if (hasCalls) qs.set('hasCalls', hasCalls);
+    if (upsold) qs.set('upsold', upsold);
+    qs.set('page', String(page));
 
-      const [s, o, j] = await Promise.all([
-        api('/api/calls/stats'),
-        api(`/api/calls/outcomes${owner ? `?owner=${encodeURIComponent(owner)}` : ''}`),
-        api(`/api/calls/journeys?${qs.toString()}`),
-      ]);
-      setStats(s);
-      setOutcomes(o);
-      setJourneys(j.data || []);
-      setCoverage({
-        withCalls: j.withCalls ?? 0,
-        withoutCalls: j.withoutCalls ?? 0,
-        count: j.count ?? 0,
-      });
-      setPages(j.pages ?? 1);
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setLoading(false);
-    }
+    return run(
+      () =>
+        Promise.all([
+          api('/api/calls/stats'),
+          api(`/api/calls/outcomes${owner ? `?owner=${encodeURIComponent(owner)}` : ''}`),
+          api(`/api/calls/journeys?${qs.toString()}`),
+        ]),
+      ([s, o, j]) => {
+        setStats(s);
+        setOutcomes(o);
+        setJourneys(j.data || []);
+        setCoverage({
+          withCalls: j.withCalls ?? 0,
+          withoutCalls: j.withoutCalls ?? 0,
+          count: j.count ?? 0,
+        });
+        setPages(j.pages ?? 1);
+      },
+      setError
+    );
   }
 
   // Refetch when a filter or the page changes — but when a FILTER changes, snap
@@ -186,7 +186,7 @@ export default function Calls() {
   }
 
   return (
-    <>
+    <LoadScope busy={loading} failed={failed}>
       <div className="tabs">
         <button
           onClick={() => switchTab('won')}
@@ -539,6 +539,6 @@ export default function Calls() {
       )}
 
       {selected && <CallDetail callId={selected} onClose={() => setSelected(null)} />}
-    </>
+    </LoadScope>
   );
 }

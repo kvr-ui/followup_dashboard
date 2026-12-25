@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
+import { useLoad } from '../useLoad';
+import LoadScope from './ui/LoadScope';
 import DateRangeBar from './DateRangeBar';
 import PageHeader from './ui/PageHeader';
 import Section from './ui/Section';
@@ -102,7 +104,7 @@ export default function Marketing() {
   const [range, setRange] = useState(defaultRange);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, run, failed] = useLoad();
 
   const [sortKey, setSortKey] = useState('spend');
   const [sortDir, setSortDir] = useState('desc');
@@ -112,9 +114,8 @@ export default function Marketing() {
   const [syncErr, setSyncErr] = useState('');
   const [syncBusy, setSyncBusy] = useState(false);
 
-  const load = useCallback(async (r) => {
-    setLoading(true);
-    try {
+  const load = useCallback((r) => {
+    const fetchAll = async () => {
       const [summary, campaigns, reconciliation, leads] = await Promise.all([
         api(`/api/ads/summary?${q(r)}`),
         api(`/api/ads/campaigns?${q(r)}`),
@@ -122,7 +123,7 @@ export default function Marketing() {
         // Leads only feed the UTM breakdown here; 1000 is the endpoint's cap.
         api(`/api/ads/leads?${q(r)}&limit=1000`),
       ]);
-      setData({
+      return {
         summary: summary.data,
         campaigns: campaigns.data || [],
         campaignPeople: campaigns.totals || {},
@@ -130,14 +131,10 @@ export default function Marketing() {
         leads: leads.data || [],
         leadTotals: leads.totals,
         leadsTruncated: leads.truncated,
-      });
-      setError('');
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+      };
+    };
+    return run(fetchAll, setData, setError);
+  }, [run]);
 
   const loadHistory = useCallback(async () => {
     try {
@@ -225,7 +222,7 @@ export default function Marketing() {
   const arrow = (key) => (sortKey === key ? (sortDir === 'asc' ? ' ▲' : ' ▼') : '');
 
   return (
-    <>
+    <LoadScope busy={loading} failed={failed}>
       <PageHeader
         actions={
           <DateRangeBar range={range} onChange={setRange}>
@@ -563,6 +560,6 @@ export default function Marketing() {
           </Section>
         </>
       )}
-    </>
+    </LoadScope>
   );
 }

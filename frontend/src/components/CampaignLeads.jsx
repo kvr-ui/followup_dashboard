@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, download } from '../api';
+import { useLoad } from '../useLoad';
+import LoadScope from './ui/LoadScope';
 import Section from './ui/Section';
 import DataTable from './ui/DataTable';
 import FilterBar from './ui/FilterBar';
@@ -34,7 +36,7 @@ export default function CampaignLeads({ range }) {
   const [search, setSearch] = useState('');
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, run, failed] = useLoad();
   const [watiOpen, setWatiOpen] = useState(false);
   const [chunk, setChunk] = useState('500');
   const [exporting, setExporting] = useState('');
@@ -53,19 +55,8 @@ export default function CampaignLeads({ range }) {
   const setPage = (fn) => setPaging({ key: filterKey, page: fn(page) });
 
   useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    api(`/api/ads/campaign-leads?${params(range, filters, { page, limit: PAGE_SIZE })}`)
-      .then((res) => {
-        if (cancelled) return;
-        setData(res);
-        setError('');
-      })
-      .catch((err) => !cancelled && setError(err.message))
-      .finally(() => !cancelled && setLoading(false));
-    return () => {
-      cancelled = true;
-    };
+    const url = `/api/ads/campaign-leads?${params(range, filters, { page, limit: PAGE_SIZE })}`;
+    run(() => api(url), setData, setError);
   }, [filterKey, page]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const set = (key) => (e) => setFilters((f) => ({ ...f, [key]: e.target.value }));
@@ -94,7 +85,9 @@ export default function CampaignLeads({ range }) {
     <Section
       title="Campaign leads"
       meta={
-        data
+        loading
+          ? 'Loading…'
+          : data && !failed
           ? `${formatCount(matched)} of ${formatCount(data.total)} Bigin lead(s) created in range`
           : 'Bigin leads by campaign'
       }
@@ -126,6 +119,7 @@ export default function CampaignLeads({ range }) {
         </>
       }
     >
+      <LoadScope busy={loading} failed={failed}>
       <FilterBar className="cl-filters">
         <label>
           Campaign
@@ -237,6 +231,7 @@ export default function CampaignLeads({ range }) {
           </button>
         </div>
       )}
+      </LoadScope>
     </Section>
   );
 }

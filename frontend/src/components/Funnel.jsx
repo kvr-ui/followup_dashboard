@@ -1,5 +1,7 @@
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
+import { useLoad } from '../useLoad';
+import LoadScope from './ui/LoadScope';
 import { formatCount } from '../adStats';
 import { formatDate, formatRupeesWhole, monthLabel as fmtMonth } from '../format';
 import LeadLink from './LeadLink';
@@ -235,28 +237,20 @@ function WonDrawer({ cell, filters, asOf, onClose }) {
 export default function Funnel({ isAdmin }) {
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [res, setRes] = useState(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, run, failed] = useLoad();
   const [error, setError] = useState('');
   const [view, setView] = useState('funnel');
   const [wonCell, setWonCell] = useState(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const params = new URLSearchParams();
-      for (const [k, v] of Object.entries(filters)) {
-        if (!v) continue;
-        if (k === 'owner' && v === '__unassigned') params.set('unassigned', '1');
-        else params.set(k, v);
-      }
-      setRes(await api(`/api/leads-list/funnel?${params}`));
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setLoading(false);
+  const load = useCallback(() => {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(filters)) {
+      if (!v) continue;
+      if (k === 'owner' && v === '__unassigned') params.set('unassigned', '1');
+      else params.set(k, v);
     }
-  }, [filters]);
+    return run(() => api(`/api/leads-list/funnel?${params}`), setRes, setError);
+  }, [run, filters]);
 
   useEffect(() => {
     load();
@@ -270,7 +264,7 @@ export default function Funnel({ isAdmin }) {
   const footer = res && { byMonth: res.byMonth, total: res.total, topLostReasons: res.topLostReasons };
 
   return (
-    <>
+    <LoadScope busy={loading} failed={failed}>
       <p className="subtle funnel-intro">
         <b>MQL</b> = Bigin contacts created that month. <b>SQL</b> = those MQLs with at least one call
         longer than 30 seconds in that same month. SQL % = SQL ÷ MQL. <b>Late</b> = not SQL, but called
@@ -391,6 +385,6 @@ export default function Funnel({ isAdmin }) {
       )}
 
       {wonCell && <WonDrawer cell={wonCell} filters={filters} asOf={asOf} onClose={() => setWonCell(null)} />}
-    </>
+    </LoadScope>
   );
 }

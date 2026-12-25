@@ -8,7 +8,8 @@
 // wired to a provider, and <Toaster/> (mounted once in App) renders them.
 // Errors stay longer than successes, and every toast can be dismissed.
 
-const DURATION = { success: 3500, info: 4000, error: 7000 };
+// A loading toast has no timer: whoever raised it dismisses it.
+const DURATION = { success: 3500, info: 4000, error: 7000, loading: null };
 const MAX_VISIBLE = 4;
 
 let items = [];
@@ -31,7 +32,8 @@ function show(kind, message, { duration } = {}) {
   const id = nextId++;
   items = [...items, { id, kind, message: text }].slice(-MAX_VISIBLE);
   emit();
-  setTimeout(() => dismiss(id), duration ?? DURATION[kind] ?? 4000);
+  const ms = duration ?? DURATION[kind];
+  if (ms != null) setTimeout(() => dismiss(id), ms);
   return id;
 }
 
@@ -39,6 +41,7 @@ export const toast = {
   success: (m, o) => show('success', m, o),
   error: (m, o) => show('error', m, o),
   info: (m, o) => show('info', m, o),
+  loading: (m) => show('loading', m),
   dismiss,
 };
 

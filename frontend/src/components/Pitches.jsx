@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
+import { useLoad } from '../useLoad';
 import Section from './ui/Section';
 import EmptyState from './ui/EmptyState';
 import Icon from './ui/Icon';
@@ -55,34 +56,27 @@ export default function Pitches({ isAdmin }) {
   const [page, setPage] = useState(1);
   const [res, setRes] = useState(null);
   const [prev, setPrev] = useState(null); // totals for the comparison period
-  const [loading, setLoading] = useState(false);
+  const [loading, run, failed] = useLoad();
   const [error, setError] = useState('');
-  // Only the newest request may paint: a slow "All time" answer must not
-  // overwrite the "This month" one clicked after it.
-  const seq = useRef(0);
 
   const compare = comparisonRange(range);
 
-  const load = useCallback(async () => {
-    const mine = (seq.current += 1);
-    setLoading(true);
-    setError('');
-    try {
-      const cmp = comparisonRange(range);
-      const [r, p] = await Promise.all([
-        api(query(range, owner, course)),
-        // The comparison is context, not content: if it fails, the page still shows.
-        cmp ? api(query(cmp, owner, course)).catch(() => null) : Promise.resolve(null),
-      ]);
-      if (mine !== seq.current) return;
-      setRes(r);
-      setPrev(p ? p.totals : null);
-    } catch (e) {
-      if (mine === seq.current) setError(e.message);
-    } finally {
-      if (mine === seq.current) setLoading(false);
-    }
-  }, [range, owner, course]);
+  const load = useCallback(() => {
+    const cmp = comparisonRange(range);
+    return run(
+      () =>
+        Promise.all([
+          api(query(range, owner, course)),
+          // The comparison is context, not content: if it fails, the page still shows.
+          cmp ? api(query(cmp, owner, course)).catch(() => null) : null,
+        ]),
+      ([r, p]) => {
+        setRes(r);
+        setPrev(p ? p.totals : null);
+      },
+      setError
+    );
+  }, [run, range, owner, course]);
 
   useEffect(() => {
     load();
@@ -172,7 +166,7 @@ export default function Pitches({ isAdmin }) {
 
       {/* While a new slice loads, the previous one stays on screen, dimmed —
           no flash, no layout jump. */}
-      <div className={`pt-body${loading && res ? ' is-refreshing' : ''}`} aria-busy={loading}>
+      <div className={`pt-body${loading && res ? ' is-refreshing' : ''}${failed ? ' is-failed' : ''}`} aria-busy={loading}>
         <KpiRow
           totals={totals}
           prev={compare ? prev : null}

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
+import { useLoad } from '../useLoad';
+import LoadScope from './ui/LoadScope';
 import DateRangeBar from './DateRangeBar';
 import PageHeader from './ui/PageHeader';
 import Section from './ui/Section';
@@ -47,25 +49,19 @@ export default function Sources() {
   const [range, setRange] = useState(ALL_TIME);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, run, failed] = useLoad();
 
   const allTime = !range.from || !range.to;
 
-  const load = useCallback(async (r) => {
-    setLoading(true);
-    setError('');
-    try {
+  const load = useCallback(
+    (r) => {
       // A partial range is rejected by the API rather than half-defaulted, so
       // send both ends or neither — never one.
       const qs = r.from && r.to ? `?from=${r.from}&to=${r.to}` : '';
-      const res = await api(`/api/ads/sources${qs}`);
-      setData(res.data);
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+      return run(() => api(`/api/ads/sources${qs}`), (res) => setData(res.data), setError);
+    },
+    [run]
+  );
 
   useEffect(() => {
     load(range);
@@ -88,7 +84,7 @@ export default function Sources() {
   const barren = sources.filter((s) => s.won === 0);
 
   return (
-    <>
+    <LoadScope busy={loading} failed={failed}>
       <PageHeader
         actions={
           <DateRangeBar
@@ -302,6 +298,6 @@ export default function Sources() {
           </Section>
         </>
       )}
-    </>
+    </LoadScope>
   );
 }

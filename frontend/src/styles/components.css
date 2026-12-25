@@ -289,6 +289,27 @@ table.data-table th.num {
   border-radius: 0 0 var(--radius) var(--radius);
 }
 
+/* ---------- Loading (components/ui/LoadScope.jsx) ---------- */
+.load-scope {
+  display: contents;
+}
+/* The figures on screen belong to the previous filter: make them unreadable
+   until the new ones are in. Filters, tabs and errors stay usable. */
+.load-scope[aria-busy='true']
+  > *:not(.page-header, .filter-bar, .tabs, .sub-tabs, div.error, .drawer-backdrop),
+.load-scope[aria-busy='true'] > .page-header .page-meta {
+  filter: blur(14px);
+  opacity: 0.45;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* The load failed: what is left belongs to a filter that is no longer selected. */
+.load-failed > *:not(.page-header, .filter-bar, .tabs, .sub-tabs, div.error, .drawer-backdrop),
+.load-failed > .page-header .page-meta {
+  display: none;
+}
+
 /* ---------- Toasts (src/toast.js, components/ui/Toaster.jsx) ---------- */
 .toaster {
   position: fixed;
@@ -339,6 +360,19 @@ table.data-table th.num {
 .toast-error { border-color: var(--red-soft); background: #fffafa; }
 .toast-error .toast-icon { background: var(--red); }
 .toast-info .toast-icon { background: var(--accent); }
+.toast-loading {
+  font-weight: 600;
+}
+.toast-loading .toast-icon {
+  border: 3px solid var(--accent-soft);
+  border-top-color: var(--accent);
+  animation: toast-spin 0.8s linear infinite;
+}
+@keyframes toast-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
 .toast-msg {
   flex: 1;
   line-height: 1.4;

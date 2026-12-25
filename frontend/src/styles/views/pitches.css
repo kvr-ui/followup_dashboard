@@ -180,8 +180,13 @@ button.link {
   gap: var(--space-4);
   transition: opacity 0.15s;
 }
+.pt-body.is-failed {
+  display: none;
+}
 .pt-body.is-refreshing {
-  opacity: 0.55;
+  filter: blur(14px);
+  opacity: 0.45;
+  user-select: none;
   pointer-events: none;
 }
 

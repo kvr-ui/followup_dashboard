@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
+import { useLoad } from '../useLoad';
+import LoadScope from './ui/LoadScope';
 import CallDetail from './CallDetail';
 import PageHeader from './ui/PageHeader';
 import FilterBar from './ui/FilterBar';
@@ -45,26 +47,18 @@ export default function Scorecard({ user } = {}) {
   const [owner, setOwner] = useState('');
   const [period, setPeriod] = useState('all');
   const [outcome, setOutcome] = useState(''); // '' = all calls
-  const [loading, setLoading] = useState(false);
+  const [loading, run, failed] = useLoad();
   const [error, setError] = useState('');
   const [selected, setSelected] = useState(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const q = new URLSearchParams();
-      if (owner) q.set('owner', owner);
-      if (period !== 'all') q.set('period', period);
-      if (outcome) q.set('outcome', outcome);
-      const qs = q.toString();
-      setRes(await api(`/api/calls/grades${qs ? `?${qs}` : ''}`));
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [owner, period, outcome]);
+  const load = useCallback(() => {
+    const q = new URLSearchParams();
+    if (owner) q.set('owner', owner);
+    if (period !== 'all') q.set('period', period);
+    if (outcome) q.set('outcome', outcome);
+    const qs = q.toString();
+    return run(() => api(`/api/calls/grades${qs ? `?${qs}` : ''}`), setRes, setError);
+  }, [run, owner, period, outcome]);
 
   useEffect(() => {
     load();
@@ -90,6 +84,7 @@ export default function Scorecard({ user } = {}) {
 
   return (
     <div className="report scorecard">
+      <LoadScope busy={loading} failed={failed}>
       {/* Period selector — the old (all-time) data stays; this re-cuts it by date. */}
       <SubTabs tabs={PERIODS} active={period} onSelect={setPeriod} />
 
@@ -233,7 +228,7 @@ export default function Scorecard({ user } = {}) {
         title="Where the team is weakest"
         meta="Every criterion scored as a % of its maximum, across all graded calls. The ones at the top are where coaching moves the needle most."
       >
-        {(res.byCriterion || []).map((c) => (
+        {(res?.byCriterion || []).map((c) => (
           <div key={c.criterion} className="sc-crit">
             <div className="row-between sc-crit-head">
               <span>{prettyCriterion(c.criterion)}</span>
@@ -251,7 +246,7 @@ export default function Scorecard({ user } = {}) {
       {/* --- By call type --- */}
       <Section title="By call type">
         <StatGrid>
-          {(res.byCallType || []).map((t) => (
+          {(res?.byCallType || []).map((t) => (
             <StatCard
               key={t.type}
               label={prettyCriterion(t.type)}
@@ -270,14 +265,15 @@ export default function Scorecard({ user } = {}) {
       {/* --- Best / worst calls to review --- */}
       <div className="sc-pair">
         <Section title="Show these to new joiners">
-          <CallList calls={res.topCalls} onOpen={setSelected} />
+          <CallList calls={res?.topCalls} onOpen={setSelected} />
         </Section>
         <Section title="Coach these">
-          <CallList calls={res.bottomCalls} onOpen={setSelected} />
+          <CallList calls={res?.bottomCalls} onOpen={setSelected} />
         </Section>
       </div>
 
       {selected && <CallDetail callId={selected} onClose={() => setSelected(null)} />}
+      </LoadScope>
     </div>
   );
 }

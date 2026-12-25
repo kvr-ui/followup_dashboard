@@ -1,5 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
+import { useLoad } from '../useLoad';
+import LoadScope from './ui/LoadScope';
 import { openLead } from '../route';
 import DateRangeBar from './DateRangeBar';
 import PageHeader from './ui/PageHeader';
@@ -170,7 +172,7 @@ export default function RepLifecycle() {
   const [outcome, setOutcome] = useState('');
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, run, failed] = useLoad();
   const [expanded, setExpanded] = useState(() => new Set());
 
   const toggle = (id) =>
@@ -187,18 +189,13 @@ export default function RepLifecycle() {
       .catch((err) => setError(err.message));
   }, []);
 
-  const load = useCallback(async (o, r) => {
-    setLoading(true);
-    try {
+  const load = useCallback(
+    (o, r) => {
       const qs = `owner=${encodeURIComponent(o)}&from=${r.from}&to=${r.to}`;
-      setData(await api(`/api/calls/rep-lifecycle?${qs}`));
-      setError('');
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+      return run(() => api(`/api/calls/rep-lifecycle?${qs}`), setData, setError);
+    },
+    [run]
+  );
 
   useEffect(() => {
     load(owner, range);
@@ -221,7 +218,7 @@ export default function RepLifecycle() {
   const s = data && data.summary;
 
   return (
-    <>
+    <LoadScope busy={loading} failed={failed}>
       <PageHeader
         actions={
           <DateRangeBar range={range} onChange={setRange} extra={extra}>
@@ -433,6 +430,6 @@ export default function RepLifecycle() {
           </Section>
         </>
       )}
-    </>
+    </LoadScope>
   );
 }

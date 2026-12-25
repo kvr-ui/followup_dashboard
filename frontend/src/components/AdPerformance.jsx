@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
+import { useLoad } from '../useLoad';
+import LoadScope from './ui/LoadScope';
 import DateRangeBar from './DateRangeBar';
 import PageHeader from './ui/PageHeader';
 import Section from './ui/Section';
@@ -133,21 +135,14 @@ export default function AdPerformance() {
   const [view, setView] = useState('tree'); // 'tree' | 'source' | 'cm'
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, run, failed] = useLoad();
   const [open, setOpen] = useState(() => new Set());
   const [openStages, setOpenStages] = useState(() => new Set());
 
-  const load = useCallback(async (r) => {
-    setLoading(true);
-    try {
-      setData(await api(`/api/ads/performance?${q(r)}`));
-      setError('');
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const load = useCallback(
+    (r) => run(() => api(`/api/ads/performance?${q(r)}`), setData, setError),
+    [run]
+  );
 
   useEffect(() => {
     load(range);
@@ -391,7 +386,7 @@ export default function AdPerformance() {
   const kpiRates = kpiCounts ? performanceRates(kpiCounts, v.totalsSpend) : null;
 
   return (
-    <>
+    <LoadScope busy={loading} failed={failed}>
       <PageHeader
         actions={
           <DateRangeBar range={range} onChange={setRange}>
@@ -527,6 +522,6 @@ export default function AdPerformance() {
           </Section>
         </>
       )}
-    </>
+    </LoadScope>
   );
 }

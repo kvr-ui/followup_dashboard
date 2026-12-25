@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
+import { useLoad } from '../useLoad';
+import LoadScope from './ui/LoadScope';
 import CopyButton from './CopyButton';
 import PageHeader from './ui/PageHeader';
 import FilterBar from './ui/FilterBar';
@@ -93,7 +95,7 @@ export default function Leads({ isAdmin }) {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [res, setRes] = useState(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, run, failed] = useLoad();
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -109,23 +111,15 @@ export default function Leads({ isAdmin }) {
     setPage(1);
   };
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) });
-      for (const [k, v] of Object.entries(filters)) {
-        if (!v) continue;
-        if (k === 'owner' && v === '__unassigned') params.set('unassigned', '1');
-        else params.set(k, v);
-      }
-      setRes(await api(`/api/leads-list?${params}`));
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setLoading(false);
+  const load = useCallback(() => {
+    const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) });
+    for (const [k, v] of Object.entries(filters)) {
+      if (!v) continue;
+      if (k === 'owner' && v === '__unassigned') params.set('unassigned', '1');
+      else params.set(k, v);
     }
-  }, [filters, page]);
+    return run(() => api(`/api/leads-list?${params}`), setRes, setError);
+  }, [run, filters, page]);
 
   useEffect(() => {
     load();
@@ -148,7 +142,7 @@ export default function Leads({ isAdmin }) {
   };
 
   return (
-    <>
+    <LoadScope busy={loading} failed={failed}>
       <StatGrid>
         <StatCard
           label={isAdmin ? 'All leads' : 'Your leads + unassigned'}
@@ -452,6 +446,6 @@ export default function Leads({ isAdmin }) {
           </button>
         </div>
       )}
-    </>
+    </LoadScope>
   );
 }

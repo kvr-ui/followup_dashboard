@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
+import { useLoad } from '../useLoad';
+import LoadScope from './ui/LoadScope';
 import DateRangeBar from './DateRangeBar';
 import PageHeader from './ui/PageHeader';
 import FilterBar from './ui/FilterBar';
@@ -83,7 +85,7 @@ export default function AdLeads() {
   const [leads, setLeads] = useState(null);
   const [meta, setMeta] = useState(null);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, run, failed] = useLoad();
 
   const [source, setSource] = useState('all');
   const [form, setForm] = useState('all');
@@ -91,19 +93,18 @@ export default function AdLeads() {
   const [resolution, setResolution] = useState('all');
   const [status, setStatus] = useState('all');
 
-  const load = useCallback(async (r) => {
-    setLoading(true);
-    try {
-      const json = await api(`/api/ads/leads?from=${r.from}&to=${r.to}&limit=${PAGE_LIMIT}`);
-      setLeads(json.data || []);
-      setMeta({ totals: json.totals, truncated: json.truncated });
-      setError('');
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const load = useCallback(
+    (r) =>
+      run(
+        () => api(`/api/ads/leads?from=${r.from}&to=${r.to}&limit=${PAGE_LIMIT}`),
+        (json) => {
+          setLeads(json.data || []);
+          setMeta({ totals: json.totals, truncated: json.truncated });
+        },
+        setError
+      ),
+    [run]
+  );
 
   useEffect(() => {
     load(range);
@@ -160,7 +161,7 @@ export default function AdLeads() {
     source === 'all' && form === 'all' && link === l && resolution === r && status === st;
 
   return (
-    <>
+    <LoadScope busy={loading} failed={failed}>
       <PageHeader
         actions={
           <DateRangeBar range={range} onChange={setRange}>
@@ -307,7 +308,7 @@ export default function AdLeads() {
           )}
         </>
       )}
-    </>
+    </LoadScope>
   );
 }
 

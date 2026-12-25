@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
+import { useLoad } from '../useLoad';
+import LoadScope from './ui/LoadScope';
 import CopyButton from './CopyButton';
 import LeadLink from './LeadLink';
 import PageHeader from './ui/PageHeader';
@@ -35,22 +37,14 @@ export default function Installments({ isAdmin }) {
   const [owner, setOwner] = useState('');
   const [search, setSearch] = useState('');
   const [upsold, setUpsold] = useState(''); // '' | 'yes' | 'no'
-  const [loading, setLoading] = useState(false);
+  const [loading, run, failed] = useLoad();
   const [error, setError] = useState('');
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      // Non-admins are scoped server-side, so never send an owner for them.
-      const q = isAdmin && owner ? `?owner=${encodeURIComponent(owner)}` : '';
-      setRes(await api(`/api/installments${q}`));
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [isAdmin, owner]);
+  const load = useCallback(() => {
+    // Non-admins are scoped server-side, so never send an owner for them.
+    const q = isAdmin && owner ? `?owner=${encodeURIComponent(owner)}` : '';
+    return run(() => api(`/api/installments${q}`), setRes, setError);
+  }, [run, isAdmin, owner]);
 
   useEffect(() => {
     load();
@@ -91,7 +85,7 @@ export default function Installments({ isAdmin }) {
     : 0;
 
   return (
-    <>
+    <LoadScope busy={loading} failed={failed}>
       <StatGrid>
         <StatCard label="Leads still paying" value={res?.count ?? '—'} />
         <StatCard label="Pending to collect" value={inr(totalPending)} tone="red" />
@@ -225,6 +219,6 @@ export default function Installments({ isAdmin }) {
         drops off this list automatically. Won deals with no balance recorded never
         appear here.
       </p>
-    </>
+    </LoadScope>
   );
 }

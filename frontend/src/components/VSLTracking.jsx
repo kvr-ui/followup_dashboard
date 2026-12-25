@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
+import { useLoad } from '../useLoad';
+import LoadScope from './ui/LoadScope';
 import DateRangeBar from './DateRangeBar';
 import CopyButton from './CopyButton';
 import PageHeader from './ui/PageHeader';
@@ -48,7 +50,7 @@ export default function VSLTracking({ isAdmin }) {
   const [range, setRange] = useState(defaultRange);
   const [res, setRes] = useState(null);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, run, failed] = useLoad();
 
   const [engagement, setEngagement] = useState('all');
   const [link, setLink] = useState('all');
@@ -58,21 +60,16 @@ export default function VSLTracking({ isAdmin }) {
   const [sort, setSort] = useState({ key: 'watchSeconds', dir: 'desc' });
 
   const load = useCallback(
-    async (r) => {
-      setLoading(true);
-      try {
-        // Non-admins are scoped server-side, so never send an owner for them.
-        const ownerQ = isAdmin && owner ? `&owner=${encodeURIComponent(owner)}` : '';
-        const json = await api(`/api/vsl/leads?from=${r.from}&to=${r.to}&limit=${PAGE_LIMIT}${ownerQ}`);
-        setRes(json);
-        setError('');
-      } catch (err) {
-        setError(err.message);
-      } finally {
-        setLoading(false);
-      }
+    (r) => {
+      // Non-admins are scoped server-side, so never send an owner for them.
+      const ownerQ = isAdmin && owner ? `&owner=${encodeURIComponent(owner)}` : '';
+      return run(
+        () => api(`/api/vsl/leads?from=${r.from}&to=${r.to}&limit=${PAGE_LIMIT}${ownerQ}`),
+        setRes,
+        setError
+      );
     },
-    [isAdmin, owner]
+    [run, isAdmin, owner]
   );
 
   useEffect(() => {
@@ -150,7 +147,7 @@ export default function VSLTracking({ isAdmin }) {
     engagement === e && link === l && source === 'all' && !search;
 
   return (
-    <>
+    <LoadScope busy={loading} failed={failed}>
       <PageHeader
         actions={
           <DateRangeBar range={range} onChange={setRange}>
@@ -331,7 +328,7 @@ export default function VSLTracking({ isAdmin }) {
           )}
         </>
       )}
-    </>
+    </LoadScope>
   );
 }
 

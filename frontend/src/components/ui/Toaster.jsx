@@ -12,12 +12,14 @@ export default function Toaster() {
       {items.map((t) => (
         <div key={t.id} className={`toast toast-${t.kind}`} role={t.kind === 'error' ? 'alert' : 'status'}>
           <span className="toast-icon" aria-hidden="true">
-            {t.kind === 'success' ? '✓' : t.kind === 'error' ? '!' : 'i'}
+            {t.kind === 'success' ? '✓' : t.kind === 'error' ? '!' : t.kind === 'loading' ? '' : 'i'}
           </span>
           <span className="toast-msg">{t.message}</span>
-          <button className="toast-close" aria-label="Dismiss" onClick={() => toast.dismiss(t.id)}>
-            ×
-          </button>
+          {t.kind !== 'loading' && (
+            <button className="toast-close" aria-label="Dismiss" onClick={() => toast.dismiss(t.id)}>
+              ×
+            </button>
+          )}
         </div>
       ))}
     </div>

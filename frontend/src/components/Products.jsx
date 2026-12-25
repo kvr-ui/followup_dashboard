@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
+import { useLoad } from '../useLoad';
+import LoadScope from './ui/LoadScope';
 import PageHeader from './ui/PageHeader';
 import FilterBar from './ui/FilterBar';
 import DataTable from './ui/DataTable';
@@ -20,23 +22,13 @@ import { formatRupeesShort as inr } from '../format';
 export default function Products() {
   const [outcomes, setOutcomes] = useState(null);
   const [owner, setOwner] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, run, failed] = useLoad();
   const [error, setError] = useState('');
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const o = await api(
-        `/api/calls/outcomes${owner ? `?owner=${encodeURIComponent(owner)}` : ''}`
-      );
-      setOutcomes(o);
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [owner]);
+  const load = useCallback(() => {
+    const q = owner ? `?owner=${encodeURIComponent(owner)}` : '';
+    return run(() => api(`/api/calls/outcomes${q}`), setOutcomes, setError);
+  }, [run, owner]);
 
   useEffect(() => {
     load();
@@ -64,7 +56,7 @@ export default function Products() {
   }, [products, totalRevenue]);
 
   return (
-    <>
+    <LoadScope busy={loading} failed={failed}>
       <StatGrid>
         <StatCard label="Products sold" value={products.length} />
         <StatCard label="Total revenue" value={inr(totalRevenue)} tone="green" />
@@ -151,6 +143,6 @@ export default function Products() {
         deals carry none. That means this shows what <em>earns</em>, not what{' '}
         <em>converts</em>.
       </p>
-    </>
+    </LoadScope>
   );
 }

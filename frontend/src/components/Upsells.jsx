@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
+import { useLoad } from '../useLoad';
+import LoadScope from './ui/LoadScope';
 import CopyButton from './CopyButton';
 import LeadLink from './LeadLink';
 import PageHeader from './ui/PageHeader';
@@ -27,21 +29,13 @@ export default function Upsells({ isAdmin }) {
   const [res, setRes] = useState(null);
   const [owner, setOwner] = useState('');
   const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, run, failed] = useLoad();
   const [error, setError] = useState('');
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const q = isAdmin && owner ? `?owner=${encodeURIComponent(owner)}` : '';
-      setRes(await api(`/api/upsells${q}`));
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [isAdmin, owner]);
+  const load = useCallback(() => {
+    const q = isAdmin && owner ? `?owner=${encodeURIComponent(owner)}` : '';
+    return run(() => api(`/api/upsells${q}`), setRes, setError);
+  }, [run, isAdmin, owner]);
 
   useEffect(() => {
     load();
@@ -72,7 +66,7 @@ export default function Upsells({ isAdmin }) {
   const noUplift = res?.noUpliftCount || 0;
 
   return (
-    <>
+    <LoadScope busy={loading} failed={failed}>
       <StatGrid>
         <StatCard label="Leads upsold" value={res?.count ?? '—'} />
         <StatCard
@@ -225,6 +219,6 @@ export default function Upsells({ isAdmin }) {
         upsell earned — a <strong>₹0 uplift means the deal is still priced like the
         original course</strong>, so the upsell brought in no money on paper.
       </p>
-    </>
+    </LoadScope>
   );
 }
