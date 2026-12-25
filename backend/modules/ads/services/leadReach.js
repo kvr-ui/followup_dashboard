@@ -25,15 +25,22 @@
 
 const MetaLead = require('../models/MetaLead');
 const WebLead = require('../models/WebLead');
+const MetaCampaign = require('../models/MetaCampaign');
+const MetaAdset = require('../models/MetaAdset');
 const Contact = require('../../leads/models/Contact');
 const { istDayStart, istDayKey } = require('../../../utils/dates');
 const { nextDay, money } = require('./adMetrics');
 const googleAds = require('./googleAds');
+const { resolveCampaign } = require('./campaignResolver');
+const { normalizeName } = require('./normalizeName');
+const { isRealPhoneKey } = require('../../../utils/phone');
 
 // The two halves of Meta's `lead` result. `lead` itself is counted by
 // cplCache.leadsFromActions; these only explain it.
 const FORM_ACTION = 'onsite_conversion.lead_grouped';
 const PIXEL_ACTION = 'offsite_conversion.fb_pixel_lead';
+// What Ads Manager's Results column counts for a campaign optimised for purchases.
+const PURCHASE_ACTION = 'offsite_conversion.fb_pixel_purchase';
 
 // utm_source values our Meta ads put on landing-page links. A WebLead that the
 // resolver tied to a Meta campaign counts too, whatever its utm_source says.
@@ -210,6 +217,113 @@ function inWindow(value, from, to) {
 }
 
 /**
+ * Real people per campaign: unique phone numbers from Instant Forms and
+ * landing-page forms. Meta's own `lead` counts pixel EVENTS for website
+ * campaigns, so one person can appear there several times.
+ *
+ * Someone who came through two campaigns counts in each, but once in `total`,
+ * so `total` can be lower than the sum of the campaigns.
+ *
+ * @param {string[]} campaignIds  the campaigns being reported on
+ * @returns {{byCampaign: Map<string, number>, total: number}}
+ */
+function countCampaignPeople(campaignIds, formLeads, webLeads) {
+  const phones = new Map(campaignIds.map((id) => [String(id), new Set()]));
+  const all = new Set();
+  const add = (campaignId, phoneKey) => {
+    const set = phones.get(String(campaignId));
+    if (!set || !isRealPhoneKey(phoneKey)) return; // no phone, or a test number
+    set.add(phoneKey);
+    all.add(phoneKey);
+  };
+  for (const l of formLeads) add(l.campaignId, l.phoneKey);
+  for (const w of webLeads) add(w.resolvedCampaignId, w.phoneKey);
+  return { byCampaign: new Map([...phones].map(([id, set]) => [id, set.size])), total: all.size };
+}
+
+// We rename a running campaign by adding "| Up: DDMM" when it is updated, but
+// its ad links keep the old name in utm_campaign.
+const UPDATE_SUFFIX = /\s*\|\s*Up:\s*\d{4}\s*$/i;
+
+/**
+ * Old name (normalised) -> campaign id, for campaigns renamed with "| Up: DDMM".
+ * A name two campaigns could claim is left out: no match beats a wrong one.
+ */
+function renamedCampaigns(campaigns) {
+  const claims = new Map();
+  for (const c of campaigns) {
+    const key = normalizeName(String(c.name || '').replace(UPDATE_SUFFIX, ''));
+    if (key) claims.set(key, [...(claims.get(key) || []), c]);
+  }
+  const out = new Map();
+  for (const [key, list] of claims) {
+    if (list.length === 1 && UPDATE_SUFFIX.test(list[0].name)) out.set(key, String(list[0]._id));
+  }
+  return out;
+}
+
+/**
+ * The campaign a landing-page lead belongs to, or null. The stored answer wins.
+ * It is decided once, when the lead arrives, so it misses campaigns that synced
+ * later or were renamed; those are looked up here, surest evidence first.
+ *
+ * @param {object} w
+ * @param {object} known
+ * @param {Map<string, string>} known.adsets   ad set id -> campaign id
+ * @param {Map<string, object>} known.tags     utm_campaign -> resolveCampaign() result
+ * @param {Map<string, string>} known.renamed  see renamedCampaigns
+ */
+function campaignOfWebLead(w, { adsets, tags, renamed }) {
+  if (w.resolvedCampaignId) return w.resolvedCampaignId;
+  if (w.resolvedBy === 'unmapped' || !isMetaWebLead(w)) return null;
+  const viaAdset = w.resolvedAdsetId && adsets.get(String(w.resolvedAdsetId));
+  if (viaAdset) return viaAdset;
+  if (!w.utmCampaign) return null;
+  const tag = tags.get(w.utmCampaign);
+  if (tag && tag.resolvedBy) return tag.campaignId; // null when an admin marked it "no campaign"
+  return renamed.get(normalizeName(w.utmCampaign)) || null;
+}
+
+/** Load and count people per campaign for an IST calendar range. */
+async function getCampaignPeople(range, campaignIds) {
+  const fromInstant = istDayStart(range.from);
+  const toInstant = istDayStart(nextDay(range.to));
+  const ids = campaignIds.map(String);
+  const [rawForm, webLeads] = await Promise.all([
+    MetaLead.find(
+      { campaignId: { $in: ids }, createdTime: looseDays(range) },
+      { phoneKey: 1, createdTime: 1, campaignId: 1 }
+    ).lean(),
+    WebLead.find(
+      { resolvedCampaignId: { $in: [...ids, null] }, createdAt: { $gte: fromInstant, $lt: toInstant } },
+      { phoneKey: 1, resolvedCampaignId: 1, resolvedBy: 1, resolvedAdsetId: 1, utmSource: 1, utmCampaign: 1 }
+    ).lean(),
+  ]);
+
+  const pending = webLeads.filter((w) => !w.resolvedCampaignId && isMetaWebLead(w));
+  if (pending.length) {
+    const tagNames = [...new Set(pending.map((w) => w.utmCampaign).filter(Boolean))];
+    const [adsets, campaigns, resolved] = await Promise.all([
+      MetaAdset.find(
+        { _id: { $in: pending.map((w) => w.resolvedAdsetId).filter(Boolean) } },
+        { campaignId: 1 }
+      ).lean(),
+      MetaCampaign.find({}, { name: 1 }).lean(),
+      Promise.all(tagNames.map((t) => resolveCampaign(t))),
+    ]);
+    const known = {
+      adsets: new Map(adsets.filter((s) => s.campaignId).map((s) => [String(s._id), String(s.campaignId)])),
+      tags: new Map(tagNames.map((t, i) => [t, resolved[i]])),
+      renamed: renamedCampaigns(campaigns),
+    };
+    for (const w of pending) w.resolvedCampaignId = campaignOfWebLead(w, known); // in memory only
+  }
+
+  const formLeads = rawForm.filter((l) => inWindow(l.createdTime, fromInstant, toInstant));
+  return countCampaignPeople(ids, formLeads, webLeads);
+}
+
+/**
  * Load and count for an IST calendar range.
  *
  * @param {{from: string, to: string}} range  'YYYY-MM-DD', inclusive
@@ -219,11 +333,8 @@ async function getLeadReach(range, insight) {
   const fromInstant = istDayStart(range.from);
   const toInstant = istDayStart(nextDay(range.to));
 
-  // createdTime is a string, so bound it loosely by day and filter exactly in JS.
-  // A day either side covers the IST/UTC offset.
-  const loose = { $gte: prevDay(range.from), $lt: nextDay(nextDay(range.to)) };
   const [rawForm, webLeads] = await Promise.all([
-    MetaLead.find({ createdTime: loose }, { phoneKey: 1, createdTime: 1 }).lean(),
+    MetaLead.find({ createdTime: looseDays(range) }, { phoneKey: 1, createdTime: 1 }).lean(),
     WebLead.find(
       { createdAt: { $gte: fromInstant, $lt: toInstant } },
       { phoneKey: 1, utmSource: 1, resolvedCampaignId: 1, landingUrl: 1 }
@@ -263,4 +374,25 @@ function prevDay(ymd) {
   return istDayKey(new Date(d.getTime() - 24 * 3600 * 1000));
 }
 
-module.exports = { computeLeadReach, getLeadReach, isMetaWebLead, isGoogleWebLead, FORM_ACTION, PIXEL_ACTION };
+/**
+ * MetaLead.createdTime is a string, so bound it loosely by day and filter
+ * exactly in JS (inWindow). A day either side covers the IST/UTC offset.
+ */
+function looseDays(range) {
+  return { $gte: prevDay(range.from), $lt: nextDay(nextDay(range.to)) };
+}
+
+module.exports = {
+  computeLeadReach,
+  getLeadReach,
+  countCampaignPeople,
+  renamedCampaigns,
+  campaignOfWebLead,
+  getCampaignPeople,
+  isMetaWebLead,
+  isGoogleWebLead,
+  FORM_ACTION,
+  PIXEL_ACTION,
+  PURCHASE_ACTION,
+  sumAction,
+};

@@ -45,7 +45,7 @@ const { DEAL_FIELDS, indexDeals } = require('../services/dealJoin');
 const { buildAdPerformance } = require('../services/adPerformance');
 const { buildUtmReport } = require('../services/utmReport');
 const capi = require('../services/capiSync');
-const { getLeadReach } = require('../services/leadReach');
+const { getLeadReach, getCampaignPeople, sumAction, PURCHASE_ACTION } = require('../services/leadReach');
 const { NAME_FIELDS, EMAIL_FIELDS, fieldValue } = require('../services/metaFields');
 const { rateLimit } = require('../middleware/rateLimit');
 const { authenticate, requireAdmin } = require('../../../middleware/auth');
@@ -308,7 +308,7 @@ router.get('/campaigns', async (req, res) => {
       grouped.get(campaignId).push(row);
     }
 
-    const [campaigns, adsets] = await Promise.all([
+    const [campaigns, adsets, people] = await Promise.all([
       MetaCampaign.find({ _id: { $in: [...grouped.keys()] } }).lean(),
       // An ad-set-budget (ABO) campaign has no budget of its own; its active ad
       // sets' budgets are what it runs on (spendOverview.budgetOf).
@@ -316,7 +316,10 @@ router.get('/campaigns', async (req, res) => {
         { campaignId: { $in: [...grouped.keys()] }, effectiveStatus: 'ACTIVE' },
         { campaignId: 1, dailyBudget: 1, lifetimeBudget: 1 }
       ).lean(),
+      getCampaignPeople(range, [...grouped.keys()]),
     ]);
+    // Cost per real person; null, not Infinity, when nobody came through.
+    const perPerson = (spend, n) => (n > 0 ? money(spend / n) : null);
     const byId = new Map(campaigns.map((c) => [String(c._id), c]));
     const setsByCampaign = new Map();
     for (const s of adsets) {
@@ -329,6 +332,8 @@ router.get('/campaigns', async (req, res) => {
       .map(([campaignId, campaignRows]) => {
         const campaign = byId.get(campaignId);
         const budget = campaign ? spendOverview.budgetOf(campaign, setsByCampaign.get(campaignId)) : null;
+        const totals = rollUp(campaignRows);
+        const persons = people.byCampaign.get(String(campaignId)) || 0;
         return {
           campaignId,
           known: Boolean(campaign),
@@ -341,7 +346,10 @@ router.get('/campaigns', async (req, res) => {
           dailyBudget: budget ? budget.dailyBudget : null,
           lifetimeBudget: budget ? budget.lifetimeBudget : null,
           budgetLevel: budget ? budget.budgetLevel : null,
-          ...rollUp(campaignRows),
+          ...totals,
+          purchases: sumAction(campaignRows, PURCHASE_ACTION),
+          people: persons,
+          costPerPerson: perPerson(totals.spend, persons),
           insightRows: campaignRows.length,
         };
       })
@@ -353,8 +361,15 @@ router.get('/campaigns', async (req, res) => {
       success: true,
       count: data.length,
       data,
+      // Each person once, even if they came through two campaigns — so this can
+      // be lower than the sum of the rows, and only the server can work it out.
+      totals: {
+        purchases: data.reduce((sum, r) => sum + r.purchases, 0),
+        people: people.total,
+        costPerPerson: perPerson(data.reduce((sum, r) => sum + r.spend, 0), people.total),
+      },
       range,
-      units: { ...SPEND_UNITS, ...BUDGET_UNITS },
+      units: { ...SPEND_UNITS, costPerPerson: 'rupees', ...BUDGET_UNITS },
     });
   } catch (err) {
     return serverError(res, 'load campaign performance', err);

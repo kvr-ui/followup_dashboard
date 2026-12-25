@@ -74,6 +74,58 @@
 table.data-table.mkt-wide {
   min-width: 900px;
 }
+/* Campaign table: what we really got (green) apart from what Meta counted. */
+.mkt-legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--border);
+}
+.mkt-legend > div {
+  padding: var(--space-3);
+  background: var(--surface-inset);
+  border-radius: var(--radius);
+}
+.mkt-legend > .mkt-legend-real {
+  background: var(--green-soft);
+}
+.mkt-legend dt {
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+.mkt-legend-real dt {
+  color: var(--green);
+}
+.mkt-legend dd {
+  margin: 0.15rem 0 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+table.data-table.mkt-campaigns {
+  min-width: 1180px;
+}
+table.data-table.mkt-campaigns .mkt-group-row th {
+  text-align: center;
+  color: var(--ink);
+}
+table.data-table.mkt-campaigns .mkt-group-start {
+  border-left: 1px solid var(--border);
+}
+table.data-table.mkt-campaigns .mkt-real {
+  background: var(--green-soft);
+}
+table.data-table.mkt-campaigns th.mkt-real {
+  color: var(--green);
+}
+table.data-table.mkt-campaigns tbody td.mkt-real {
+  font-weight: 600;
+}
+table.data-table.mkt-campaigns tbody td.mkt-meta {
+  color: var(--ink-2);
+}
 /* Sortable headers: the whole cell is the target, and the arrow marks the
    column currently ordering the table. */
 .mkt-sortable {

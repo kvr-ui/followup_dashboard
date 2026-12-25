@@ -1,7 +1,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { computeLeadReach, isMetaWebLead } = require('../leadReach');
+const {
+  computeLeadReach,
+  countCampaignPeople,
+  renamedCampaigns,
+  campaignOfWebLead,
+  isMetaWebLead,
+} = require('../leadReach');
 
 const FROM = new Date('2026-10-31T18:30:00Z'); // 1 Nov 00:00 IST
 
@@ -95,4 +101,71 @@ test('isMetaWebLead', () => {
   assert.equal(isMetaWebLead({ utmSource: ' Facebook ' }), true);
   assert.equal(isMetaWebLead({ utmSource: 'google' }), false);
   assert.equal(isMetaWebLead({ utmSource: 'google', resolvedCampaignId: 'c' }), true);
+});
+
+test('counts real people per campaign, and each person once in the total', () => {
+  const r = countCampaignPeople(
+    ['c1', 'c2', 'c3'],
+    [
+      { campaignId: 'c1', phoneKey: '1111111111' },
+      { campaignId: 'c1', phoneKey: null }, // no phone -> not countable
+      { campaignId: 'gone', phoneKey: '9999999999' }, // campaign not in the table
+    ],
+    [
+      { resolvedCampaignId: 'c1', phoneKey: '1111111111' }, // form and website, same person
+      { resolvedCampaignId: 'c1', phoneKey: '2222222222' },
+      { resolvedCampaignId: 'c2', phoneKey: '2222222222' }, // also came through c2
+      { resolvedCampaignId: null, phoneKey: '3333333333' }, // untagged
+    ]
+  );
+  assert.deepEqual([...r.byCampaign], [['c1', 2], ['c2', 1], ['c3', 0]]);
+  assert.equal(r.total, 2);
+});
+
+test('finds campaigns renamed with "| Up: DDMM", but never guesses between two', () => {
+  const m = renamedCampaigns([
+    { _id: 'a', name: 'Foundation x Focas Campaign 2509 | Up: 1411' },
+    { _id: 'b', name: 'Mylapore 2411 | Awareness' }, // not a rename
+    { _id: 'c', name: 'Twin' },
+    { _id: 'd', name: 'Twin | Up: 0112' }, // "Twin" still exists
+    { _id: 'e' },
+  ]);
+  assert.deepEqual([...m.values()], ['a']);
+});
+
+test('campaignOfWebLead: stored answer, then ad set, then tag, then renamed', () => {
+  const known = {
+    adsets: new Map([['s1', 'viaSet']]),
+    tags: new Map([
+      ['Late Sync', { campaignId: 'viaTag', resolvedBy: 'exact' }],
+      ['Old Name', { campaignId: null, resolvedBy: null }],
+      ['Triaged', { campaignId: null, resolvedBy: 'unmapped' }],
+    ]),
+    renamed: renamedCampaigns([
+      { _id: 'viaRename', name: 'Old Name | Up: 1411' },
+      { _id: 'x', name: 'Triaged | Up: 1411' },
+    ]),
+  };
+  const of = (w) => campaignOfWebLead({ utmSource: 'META', ...w }, known);
+  assert.equal(of({ resolvedCampaignId: 'stored', resolvedAdsetId: 's1' }), 'stored');
+  assert.equal(of({ resolvedAdsetId: 's1', utmCampaign: 'Late Sync' }), 'viaSet');
+  assert.equal(of({ utmCampaign: 'Late Sync' }), 'viaTag');
+  assert.equal(of({ utmCampaign: 'old name' }), 'viaRename');
+  assert.equal(of({ utmCampaign: 'Triaged' }), null);
+  assert.equal(of({ utmCampaign: 'Old Name', resolvedBy: 'unmapped' }), null);
+  assert.equal(of({ utmCampaign: 'Old Name', utmSource: 'google' }), null);
+  assert.equal(of({}), null);
+});
+
+test('countCampaignPeople ignores test numbers and copes with nothing to count', () => {
+  const r = countCampaignPeople(
+    ['c1'],
+    [{ campaignId: 'c1', phoneKey: '9999999999' }],
+    [{ resolvedCampaignId: 'c1', phoneKey: '9876543210' }, { resolvedCampaignId: 'c1', phoneKey: '' }]
+  );
+  assert.deepEqual([...r.byCampaign], [['c1', 0]]);
+  assert.equal(r.total, 0);
+  const none = countCampaignPeople([], [], []);
+  assert.equal(none.byCampaign.size, 0);
+  assert.equal(none.total, 0);
 });

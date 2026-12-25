@@ -43,18 +43,58 @@ import { SYNC_STATUS_CLASS as STATUS_CLASS } from '../labels';
 // which uses the shared `rollUp` and must equal the KPI row.
 
 // Sortable numeric columns of the campaign table. `render` decides the
-// formatter, and that choice is the whole rupees/paise story: `spend`, `cpc`
-// and `cpl` are rupees; `dailyBudget` is paise and gets the other formatter.
-const COLUMNS = [
-  { key: 'dailyBudget', label: 'Budget / day', render: (r) => formatPaise(r.dailyBudget) },
-  { key: 'spend', label: 'Spend', render: (r) => formatRupees(r.spend) },
-  { key: 'impressions', label: 'Impr.', render: (r) => formatCount(r.impressions) },
-  { key: 'clicks', label: 'Clicks', render: (r) => formatCount(r.clicks) },
-  { key: 'ctr', label: 'CTR', render: (r) => formatPct(r.ctr) },
-  { key: 'cpc', label: 'CPC', render: (r) => formatRupees(r.cpc) },
-  { key: 'leads', label: 'Leads', render: (r) => formatCount(r.leads) },
-  { key: 'cpl', label: 'CPL', render: (r) => formatRupees(r.cpl) },
+// formatter, and that choice is the whole rupees/paise story: `spend`, `cpc`,
+// `cpl` and `costPerPerson` are rupees; `dailyBudget` is paise and gets the other formatter.
+//
+// Grouped so nobody has to guess which count to trust: the people we can call
+// come first, and Meta's own counts sit apart under their own heading.
+const COLUMN_GROUPS = [
+  {
+    label: 'Money',
+    columns: [
+      { key: 'dailyBudget', label: 'Budget / day', render: (r) => formatPaise(r.dailyBudget) },
+      { key: 'spend', label: 'Spend', render: (r) => formatRupees(r.spend) },
+    ],
+  },
+  {
+    label: 'Real leads',
+    tone: 'real',
+    columns: [
+      {
+        key: 'people',
+        label: 'People',
+        // Meta saw leads but none reached us with this campaign's tag: unknown, not 0.
+        render: (r) => (!r.people && r.leads > 0 ? '—' : formatCount(r.people)),
+      },
+      { key: 'costPerPerson', label: 'Cost / person', render: (r) => formatRupees(r.costPerPerson) },
+    ],
+  },
+  {
+    label: "Meta's count",
+    tone: 'meta',
+    columns: [
+      { key: 'leads', label: 'Leads', render: (r) => formatCount(r.leads) },
+      { key: 'cpl', label: 'Cost / lead', render: (r) => formatRupees(r.cpl) },
+      { key: 'purchases', label: 'Purchases', render: (r) => formatCount(r.purchases) },
+    ],
+  },
+  {
+    label: 'Ad traffic',
+    columns: [
+      { key: 'impressions', label: 'Impr.', render: (r) => formatCount(r.impressions) },
+      { key: 'clicks', label: 'Clicks', render: (r) => formatCount(r.clicks) },
+      { key: 'ctr', label: 'CTR', render: (r) => formatPct(r.ctr) },
+      { key: 'cpc', label: 'CPC', render: (r) => formatRupees(r.cpc) },
+    ],
+  },
 ];
+// Flat, each column knowing its group's tone and whether it opens the group.
+const COLUMNS = COLUMN_GROUPS.flatMap((g) =>
+  g.columns.map((c, i) => ({
+    ...c,
+    className: ['num', g.tone && `mkt-${g.tone}`, i === 0 && 'mkt-group-start'].filter(Boolean).join(' '),
+  }))
+);
 
 const q = (range) => `from=${range.from}&to=${range.to}`;
 
@@ -85,6 +125,7 @@ export default function Marketing() {
       setData({
         summary: summary.data,
         campaigns: campaigns.data || [],
+        campaignPeople: campaigns.totals || {},
         reconciliation: reconciliation.data,
         leads: leads.data || [],
         leadTotals: leads.totals,
@@ -164,7 +205,11 @@ export default function Marketing() {
     () => sortRows(data ? data.campaigns : [], sortKey, sortDir),
     [data, sortKey, sortDir]
   );
-  const campaignTotals = useMemo(() => rollUp(data ? data.campaigns : []), [data]);
+  // People come from the server: someone in two campaigns must count once here.
+  const campaignTotals = useMemo(
+    () => ({ ...rollUp(data ? data.campaigns : []), ...(data ? data.campaignPeople : {}) }),
+    [data]
+  );
   const breakdown = useMemo(
     () => utmBreakdown(data ? data.leads : [], data ? data.campaigns : []),
     [data]
@@ -229,8 +274,42 @@ export default function Marketing() {
                 Try a wider window, or sync.
               </EmptyState>
             ) : (
-              <DataTable className="mkt-wide">
+              <>
+              <dl className="mkt-legend">
+                <div className="mkt-legend-real">
+                  <dt>People</dt>
+                  <dd>
+                    Real people who gave us their phone number, each counted once.{' '}
+                    <b>Use this number.</b>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Meta leads</dt>
+                  <dd>Times Meta recorded a lead. One person can be counted more than once.</dd>
+                </div>
+                <div>
+                  <dt>Meta purchases</dt>
+                  <dd>
+                    Times Meta recorded a purchase. For sales campaigns, this is the “Results”
+                    number in Ads Manager.
+                  </dd>
+                </div>
+              </dl>
+              <DataTable className="mkt-wide mkt-campaigns">
                 <thead>
+                  <tr className="mkt-group-row">
+                    <th colSpan={2} />
+                    {COLUMN_GROUPS.map((g) => (
+                      <th
+                        key={g.label}
+                        colSpan={g.columns.length}
+                        scope="colgroup"
+                        className={`mkt-group-start${g.tone ? ` mkt-${g.tone}` : ''}`}
+                      >
+                        {g.label}
+                      </th>
+                    ))}
+                  </tr>
                   <tr>
                     <th
                       className="mkt-sortable"
@@ -243,7 +322,7 @@ export default function Marketing() {
                     {COLUMNS.map((c) => (
                       <th
                         key={c.key}
-                        className="mkt-sortable num"
+                        className={`mkt-sortable ${c.className}`}
                         onClick={() => toggleSort(c.key)}
                         title={`Sort by ${c.label}`}
                       >
@@ -268,7 +347,7 @@ export default function Marketing() {
                         </span>
                       </td>
                       {COLUMNS.map((c) => (
-                        <td key={c.key} className="num">
+                        <td key={c.key} className={c.className}>
                           {c.render(r)}
                         </td>
                       ))}
@@ -281,7 +360,7 @@ export default function Marketing() {
                       <b>All campaigns</b>
                     </td>
                     {COLUMNS.map((c) => (
-                      <td key={c.key} className="num">
+                      <td key={c.key} className={c.className}>
                         {/* Budgets do not add up to anything meaningful across
                             campaigns on different schedules, so the footer
                             leaves that column blank rather than inventing a sum. */}
@@ -291,11 +370,15 @@ export default function Marketing() {
                   </tr>
                 </tfoot>
               </DataTable>
+              </>
             )}
-            <p className="subtle mkt-note">
-              Spend, CPC and CPL are rupees; Budget / day is Meta&apos;s paise figure converted for
-              display. CTR, CPC and CPL are recomputed from the totals, never averaged.
-            </p>
+            {campaignRows.length > 0 && (
+              <p className="subtle mkt-note">
+                “—” under People means Meta reported leads, but none reached us with this
+                campaign&apos;s name. The total counts a person once, even if they came through two
+                campaigns.
+              </p>
+            )}
           </Section>
 
           {/* ---------------- Campaign leads (Bigin) ---------------- */}

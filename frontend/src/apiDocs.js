@@ -1100,7 +1100,8 @@ export const GROUPS = [
         note:
           'Only campaigns WITH insight rows in the range appear. A campaign archived at Meta but ' +
           'still carrying spend comes back with `known: false` and a null name — dropping it would ' +
-          'lose spend from a table that has to add up to the summary.',
+          'lose spend from a table that has to add up to the summary.' +
+          ' `people` is unique phone numbers from Meta forms and landing-page forms; `leads` is Meta’s own count, which for website campaigns is pixel events. `purchases` is Meta’s website purchase events. `totals.people` counts each person once across campaigns.',
         response: {
           success: true,
           count: 14,
@@ -1115,8 +1116,12 @@ export const GROUPS = [
               clicks: 4120,
               leads: 231,
               cpl: 182.6,
+              purchases: 26,
+              people: 198,
+              costPerPerson: 213.03,
             },
           ],
+          totals: { purchases: 26, people: 1204, costPerPerson: 251.4 },
           units: { spend: 'rupees', budget: 'paise' },
         },
       },
