@@ -900,6 +900,52 @@
 .pr-stage-name {
   font-weight: 600;
 }
+/* Past temperatures are faded; the current one sits in a tinted row with a solid "Now". */
+.pr-trail {
+  margin-top: var(--space-2);
+}
+.pr-trail ol {
+  margin: 0.3rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.pr-trail li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.25rem 0.5rem;
+  border-left: 3px solid var(--border);
+}
+.pr-trail li > * {
+  flex-shrink: 0;
+}
+.pr-trail li > .pr-trail-text {
+  flex: 1;
+  min-width: 0;
+}
+.pr-trail-when {
+  width: 3.6rem;
+  padding: 0.1rem 0;
+  border-radius: 4px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-align: center;
+  color: var(--ink-2);
+}
+.pr-trail-past .pr-tag {
+  opacity: 0.6;
+}
+.pr-trail-past .pr-trail-text {
+  color: var(--ink-2);
+}
+.pr-trail li.pr-trail-now {
+  border-left-color: var(--accent);
+  background: var(--accent-soft);
+}
+.pr-trail-now .pr-trail-when {
+  background: var(--accent);
+  color: #fff;
+}
 .pr-earlier {
   margin-top: 10px;
   padding-top: 10px;

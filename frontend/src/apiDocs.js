@@ -350,7 +350,7 @@ export const GROUPS = [
           'Bigin is only read, never written. `pitchCompletion` (complete | partial | incomplete | unverified) ' +
           'and `scriptAdherence` (0-100) are computed by fixed rules from the stage coverage, not chosen by ' +
           'the model. `review` is null until the first review. A closed deal keeps its last review, ' +
-          'with `leadTemperature` null. Once `hot`, an open deal stays hot: later reviews update the rest. ' +
+          'with `leadTemperature` null; `temperatureTrail` lists how the temperature moved, oldest first. Once `hot`, an open deal stays hot: later reviews update the rest. ' +
           '`review.history` holds the reviews it replaced, newest first (up to 20). Reps: their own deals only.',
         response: {
           success: true,
@@ -372,6 +372,7 @@ export const GROUPS = [
             evidence: { callsConsidered: 7, transcribedCalls: 2, notesConsidered: 2 },
             reviewedAt: '2026-12-18T10:00:00.000Z',
             history: [{ reviewedAt: '2026-12-16T10:00:00.000Z', leadTemperature: 'hot', pitchCompletion: 'partial', scriptAdherence: 61, summary: '…', nextCall: { objective: '…' } }],
+            temperatureTrail: [{ temperature: 'hot', reason: '…', since: '2026-12-16T10:00:00.000Z' }, { temperature: 'warm', reason: '…', since: '2026-12-18T10:00:00.000Z' }],
             running: false,
           },
         },

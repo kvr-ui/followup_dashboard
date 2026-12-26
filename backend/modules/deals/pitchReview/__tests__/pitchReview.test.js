@@ -79,14 +79,27 @@ test('temperature: Hot is never moved down; the new suggestions still come throu
   assert.equal(keepHot({ leadTemperature: null }, next('warm')).leadTemperature, 'warm');
 });
 
-test('temperature: a closed deal shows none, in the review or its history', () => {
+test('temperature trail: one step per change, oldest first, unset ones skipped', () => {
+  const { present } = require('../service');
+  const r = (leadTemperature, reviewedAt, temperatureReason = null) => ({ leadTemperature, reviewedAt, temperatureReason });
+  const trail = (cur, history, o) => present({ ...cur, history }, o).temperatureTrail;
+  assert.deepEqual(trail(r('warm', 'd4', 'w2'), [r(null, 'd0'), r('hot', 'd1', 'h'), r('warm', 'd3', 'w1')], { closed: true }), [
+    { temperature: 'hot', reason: 'h', since: 'd1' },
+    { temperature: 'warm', reason: 'w2', since: 'd3' },
+  ]);
+  assert.equal(trail(r('warm', 'd3'), [r('warm', 'd1'), r('hot', 'd2')]).length, 3);
+  assert.deepEqual(trail(r(null, 'd1'), []), []);
+  assert.deepEqual(present({}).temperatureTrail, []);
+});
+
+test('temperature: a closed deal has none now, but keeps what it was in its history', () => {
   const { present } = require('../service');
   const review = { leadTemperature: 'hot', temperatureReason: 'x', summary: 's', nextCall: { objective: 'o' }, history: [{ leadTemperature: 'warm', temperatureReason: 'y', summary: 'h' }] };
   const shown = present(review, { closed: true });
   assert.equal(shown.leadTemperature, null);
   assert.equal(shown.temperatureReason, null);
-  assert.equal(shown.history[0].leadTemperature, null);
-  assert.equal(shown.history[0].temperatureReason, null);
+  assert.equal(shown.history[0].leadTemperature, 'warm');
+  assert.deepEqual(shown.temperatureTrail.map((s) => s.temperature), ['warm', 'hot']);
   assert.equal(shown.summary, 's');
   assert.deepEqual(shown.nextCall, { objective: 'o' });
   assert.equal(present(review).leadTemperature, 'hot');

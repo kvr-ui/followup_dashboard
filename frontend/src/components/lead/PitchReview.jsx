@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api';
 import { toast } from '../../toast';
-import { formatDateTime } from '../../format';
+import { formatDateTime, formatDay } from '../../format';
 import { PITCH_COMPLETION, LEAD_TEMPERATURE, STAGE_STATUS } from '../../pitchReview';
 import { ClosedTag, PitchResultTag, TemperatureTag } from './PitchTags';
 
@@ -10,7 +10,7 @@ import { ClosedTag, PitchResultTag, TemperatureTag } from './PitchTags';
 // for the next call. Read-only towards Bigin — the review lives in the dashboard.
 // On a closed deal it stays as history: the last review before the deal closed.
 // It then shows how the deal closed in place of a lead temperature.
-export default function PitchReview({ zohoId, outcome }) {
+export default function PitchReview({ zohoId, outcome, closedOn }) {
   const closed = outcome === 'won' || outcome === 'lost';
   const [state, setState] = useState({ loading: true, error: null, data: null });
   const [busy, setBusy] = useState(false);
@@ -113,6 +113,8 @@ export default function PitchReview({ zohoId, outcome }) {
         {refreshBtn}
       </div>
 
+      <TemperatureTrail trail={review.temperatureTrail} outcome={closed ? outcome : null} closedOn={closedOn} />
+
       {review.summary && <p className="pr-summary">{review.summary}</p>}
 
       {review.riskFlags && review.riskFlags.length > 0 && (
@@ -174,6 +176,41 @@ export default function PitchReview({ zohoId, outcome }) {
       </details>
 
       <EarlierReviews history={review.history} />
+    </div>
+  );
+}
+
+// How the lead's temperature moved, latest first: what it is now (marked "Now") on top,
+// then what it was before (faded, with the day and the reason). A closed deal is no longer
+// Hot, Warm or Cold, so its "Now" is how it closed. Hidden while nothing has changed.
+function TemperatureTrail({ trail, outcome, closedOn }) {
+  const steps = [...(trail || [])].reverse();
+  if (steps.length < (outcome ? 1 : 2)) return null;
+  return (
+    <div className="pr-trail">
+      <div className="pr-sub">Lead temperature history</div>
+      <ol>
+        {outcome && (
+          <li className="pr-trail-now">
+            <span className="pr-trail-when">Now</span>
+            <ClosedTag outcome={outcome} />
+            <span className="pr-trail-text">{closedOn && <span className="subtle">{formatDay(closedOn)}</span>}</span>
+          </li>
+        )}
+        {steps.map((s, i) => {
+          const now = !outcome && i === 0;
+          return (
+            <li key={`${s.since}-${i}`} className={now ? 'pr-trail-now' : 'pr-trail-past'}>
+              <span className="pr-trail-when">{now ? 'Now' : 'Before'}</span>
+              <TemperatureTag value={s.temperature} mini />
+              <span className="pr-trail-text">
+                {s.since && <span className="subtle">{now ? 'since ' : ''}{formatDay(s.since)}</span>}
+                {s.reason && ` — ${s.reason}`}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
     </div>
   );
 }

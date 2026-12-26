@@ -359,22 +359,38 @@ async function authorisedDeal(user, zohoId) {
 }
 
 /**
+ * How the lead temperature moved, oldest first: one step per change, not per review.
+ *   [{ temperature, reason, since }]  `reason` is the latest one given for that step
+ */
+function temperatureTrail(review) {
+  const trail = [];
+  for (const r of [...(review.history || []), review]) {
+    if (!r.leadTemperature) continue;
+    const last = trail[trail.length - 1];
+    if (last && last.temperature === r.leadTemperature) last.reason = r.temperatureReason || last.reason;
+    else trail.push({ temperature: r.leadTemperature, reason: r.temperatureReason || null, since: r.reviewedAt || null });
+  }
+  return trail;
+}
+
+/**
  * What the UI shows: the review minus bookkeeping, plus the vocabulary to label it.
- * A closed deal has no lead temperature, now or in its history: it was sold or it was not.
+ * A closed deal has no lead temperature NOW: it was sold or it was not. What it was
+ * before closing stays readable in `history` and `temperatureTrail`.
  */
 function present(review, { closed = false } = {}) {
   if (!review) return null;
   const { leaseAt, inputsHash, __v, _id, ...rest } = review;
   const product = review.product ? P.productByKey(review.product) : null;
   const flags = (codes) => (codes || []).map((code) => ({ code, ...(P.RISK_FLAGS[code] || { label: code }) }));
-  const noTemperature = closed ? { leadTemperature: null, temperatureReason: null } : {};
   return {
     ...rest,
-    ...noTemperature,
+    ...(closed ? { leadTemperature: null, temperatureReason: null } : {}),
+    temperatureTrail: temperatureTrail(review),
     productLabel: product ? product.label : null,
     riskFlags: flags(review.riskFlags),
     // Newest first, for reading.
-    history: (review.history || []).map((h) => ({ ...h, ...noTemperature, riskFlags: flags(h.riskFlags) })).reverse(),
+    history: (review.history || []).map((h) => ({ ...h, riskFlags: flags(h.riskFlags) })).reverse(),
     running: Boolean(leaseAt && Date.now() - new Date(leaseAt) < LEASE_MS),
   };
 }
