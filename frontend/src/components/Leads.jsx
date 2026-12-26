@@ -9,6 +9,7 @@ import DataTable from './ui/DataTable';
 import StatCard, { StatGrid } from './ui/StatCard';
 import EmptyState from './ui/EmptyState';
 import Icon from './ui/Icon';
+import SyncButton from './ui/SyncButton';
 import { openLead } from '../route';
 import { LEAD_STATES, LEAD_STATUS, formatCount, formatDay, relativeTime } from '../adStats';
 import { parseDueDate, startOfToday } from '../taskStats';
@@ -346,10 +347,13 @@ export default function Leads({ isAdmin }) {
           </span>
         }
         actions={
-          <button onClick={load} disabled={loading}>
-            <Icon name="refresh" size={14} />
-            {loading ? 'Loading…' : 'Refresh'}
-          </button>
+          <>
+            {isAdmin && <SyncButton from="biginFull">Full Bigin sync</SyncButton>}
+            <button onClick={load} disabled={loading}>
+              <Icon name="refresh" size={14} />
+              {loading ? 'Loading…' : 'Refresh'}
+            </button>
+          </>
         }
       />
 

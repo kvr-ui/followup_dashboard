@@ -1,10 +1,10 @@
-// The Sync button: ask the server to read Meta now, hold a "Syncing" toast until it
+// The Sync buttons: ask the server to read Meta or Bigin now, hold a "Syncing" toast until it
 // has, then bring the figures on screen up to date.
 //
 // No React in here, so it can be tested with plain node.
 
 const POLL_MS = 1500;
-const GIVE_UP_MS = 6 * 60 * 1000; // a full sync, which Sync may be joining, takes 3-4 minutes
+const GIVE_UP_MS = 6 * 60 * 1000; // a full Meta sync, which Sync may be joining, takes 3-4 minutes
 const MAX_MISSES = 4; // polls in a row that may fail before giving up
 
 // Views that can bring themselves up to date, while they are on screen.
@@ -20,7 +20,16 @@ export function reloadViews() {
   return Promise.allSettled([...views].map((reload) => reload()));
 }
 
-export function createMetaSync({
+/**
+ * `name` is the source as people know it, `path` its endpoint: POST starts, GET reports.
+ * A full sync starts at `startPath` and has its own words.
+ */
+export function createSync({
+  name,
+  path,
+  startPath = path,
+  busyText = `Syncing with ${name}…`,
+  doneText = `Synced with ${name}`,
   api,
   toast,
   clearCache,
@@ -35,7 +44,7 @@ export function createMetaSync({
     let misses = 0;
     while (Date.now() < until && !gone()) {
       try {
-        const status = await api('/api/ads/sync/now');
+        const status = await api(path);
         if (!status.running) return status;
         misses = 0;
       } catch (err) {
@@ -50,25 +59,27 @@ export function createMetaSync({
 
   /**
    * Resolves to the time of the figures now on screen, or null if the sync failed.
-   * `gone` says the button has left the screen (a logout): stop asking, say nothing.
+   * `gone` says the person has logged out: stop asking, say nothing.
    */
   return async function sync(gone = () => false) {
-    const id = toast.loading('Syncing with Meta…');
+    const id = toast.loading(busyText);
     try {
-      await api('/api/ads/sync/now', { method: 'POST' });
+      const { state } = await api(startPath, { method: 'POST' });
       const status = await finished(gone);
       if (!status || gone()) return null;
       if (status.error) throw new Error(status.error);
       clearCache(); // answers stored while the sync was running are already old
       await reload();
       if (status.skipped && status.skipped.length) {
-        toast.info(`Synced with Meta, except ${status.skipped.join(' and ')}`);
+        toast.info(`${doneText}, except ${status.skipped.join(' and ')}`);
+      } else if (state === 'fresh') {
+        toast.success(`Already up to date with ${name}: synced less than a minute ago`);
       } else {
-        toast.success('Synced with Meta');
+        toast.success(doneText);
       }
       return status.lastSyncedAt;
     } catch (err) {
-      if (!gone()) toast.error(`Could not sync with Meta: ${err.message}`);
+      if (!gone()) toast.error(`Could not sync with ${name}: ${err.message}`);
       return null;
     } finally {
       toast.dismiss(id);

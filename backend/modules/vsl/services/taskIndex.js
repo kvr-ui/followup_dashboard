@@ -82,4 +82,4 @@ function newestOf(rows) {
   );
 }
 
-module.exports = { getTaskIndex, newestOf };
+module.exports = { getTaskIndex, reloadTaskIndex: cache.reload, newestOf };

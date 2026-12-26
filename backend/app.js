@@ -8,6 +8,7 @@ const userRoutes = require('./routes/users');
 const taskRoutes = require('./routes/tasks');
 const analyticsRoutes = require('./routes/analytics');
 const watiRoutes = require('./routes/wati');
+const biginSyncRoutes = require('./routes/biginSync');
 const callRoutes = require('./modules/calls/routes/calls'); // v2: call grading
 const installmentRoutes = require('./modules/calls/routes/installments'); // v2: pending payments
 const upsellRoutes = require('./modules/calls/routes/upsells'); // v2: upsold leads
@@ -61,6 +62,7 @@ app.use('/api/tasks', taskRoutes); // auth + role-based filtering
 app.use('/api/analytics', analyticsRoutes); // admin-only
 app.use('/api/ads', adsRoutes); // admin-only (ad spend + lead PII: reps have no access)
 app.use('/api/wati', watiRoutes);
+app.use('/api/bigin/sync', biginSyncRoutes); // auth; the Sync Bigin button
 app.use('/api/calls', callRoutes); // admin-only
 app.use('/api/installments', installmentRoutes); // auth + role-based filtering (reps see their own)
 app.use('/api/upsells', upsellRoutes); // auth + role-based filtering (reps see their own)

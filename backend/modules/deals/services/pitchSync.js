@@ -34,13 +34,14 @@ async function fetchAllDeals() {
 }
 
 /**
+ * @param {{dryRun?: boolean, rows?: object[]}} [options] rows: Bigin's whole deal list, if already read
  * @returns {{skipped, listed, changed: [{zohoId,name,from,to}], missing: [{zohoId,name}], updated, upserted}}
  */
-async function syncPitchFields({ dryRun = false } = {}) {
+async function syncPitchFields({ dryRun = false, rows = null } = {}) {
   if (!zoho.isConfigured()) return { skipped: true };
 
   const names = await dealFields.pitchApiNames();
-  const rows = await fetchAllDeals();
+  if (!rows) rows = await fetchAllDeals();
 
   const byId = new Map();
   for (const row of rows) {

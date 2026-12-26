@@ -32,8 +32,14 @@ function mergeInto(existing, payload, now) {
   const idx = existing.taskHistory.findIndex(
     (h) => h.zohoId && summary.zohoId && h.zohoId === summary.zohoId
   );
-  if (idx >= 0) existing.taskHistory[idx] = summary;
-  else existing.taskHistory.push(summary);
+  if (idx >= 0) {
+    existing.taskHistory[idx] = summary;
+    // Two webhooks saving at once can add a task twice. Only the first copy is ever
+    // updated, so the second would show its old status for good.
+    for (let i = existing.taskHistory.length - 1; i > idx; i--) {
+      if (existing.taskHistory[i].zohoId === summary.zohoId) existing.taskHistory.splice(i, 1);
+    }
+  } else existing.taskHistory.push(summary);
 
   if (createdMs(payload) >= createdMs(existing.body)) {
     const prevStatus = (existing.body && existing.body.Status) || null;
@@ -117,6 +123,32 @@ async function linkAdLead(doc) {
   return doc;
 }
 
+const MAX_TRIES = 30;
+
+/**
+ * Merge into the record `find` returns and save it, or return null if there is none.
+ *
+ * Bigin sends several webhooks for one change, and a sync may be writing too. Two of
+ * them merging from the same old copy would each add the task, so it showed twice.
+ * `increment()` makes the save fail if anyone else saved since our read; we then read
+ * again and merge into what they wrote.
+ */
+async function mergeAndSave(find, payload, now) {
+  for (let tries = 1; ; tries++) {
+    const existing = await find();
+    if (!existing) return null;
+    mergeInto(existing, payload, now);
+    existing.increment();
+    try {
+      await existing.save();
+      return existing;
+    } catch (err) {
+      if (err.name !== 'VersionError' || tries >= MAX_TRIES) throw err;
+      await new Promise((r) => setTimeout(r, Math.random() * 20 * Math.min(tries, 10)));
+    }
+  }
+}
+
 /**
  * Insert or update a contact record from a task payload.
  *
@@ -150,15 +182,15 @@ async function upsertTask(payload, { enrich = false } = {}) {
 
   // Find the existing record for this contact (by contact id), or by task id
   // for tasks with no contact.
-  let existing = null;
-  if (contactId) existing = await Task.findOne({ 'body.Who_Id.id': contactId });
-  if (!existing && taskId) existing = await Task.findOne({ zohoId: taskId });
+  const find = async () => {
+    let doc = null;
+    if (contactId) doc = await Task.findOne({ 'body.Who_Id.id': contactId });
+    if (!doc && taskId) doc = await Task.findOne({ zohoId: taskId });
+    return doc;
+  };
 
-  if (existing) {
-    mergeInto(existing, payload, now);
-    await existing.save();
-    return await linkAdLead(existing);
-  }
+  const merged = await mergeAndSave(find, payload, now);
+  if (merged) return await linkAdLead(merged);
 
   const dedupeKey = contactId ? `contact:${contactId}` : taskId ? `task:${taskId}` : null;
   const phone = payload.Who_Id && payload.Who_Id.phone ? String(payload.Who_Id.phone) : null;
@@ -184,14 +216,12 @@ async function upsertTask(payload, { enrich = false } = {}) {
   } catch (err) {
     // Two payloads for a brand-new contact raced — fall back to merge.
     if (err.code === 11000) {
-      const again = contactId
-        ? await Task.findOne({ 'body.Who_Id.id': contactId })
-        : await Task.findOne({ dedupeKey });
-      if (again) {
-        mergeInto(again, payload, now);
-        await again.save();
-        return await linkAdLead(again);
-      }
+      const again = await mergeAndSave(
+        () => Task.findOne(contactId ? { 'body.Who_Id.id': contactId } : { dedupeKey }),
+        payload,
+        now
+      );
+      if (again) return await linkAdLead(again);
     }
     throw err;
   }

@@ -20,6 +20,7 @@ const grader = require('./grader');
 const pitchReviews = require('../../deals/pitchReview/service');
 const { sinceFor, commit, fmtWindow } = require('../../../services/lookback');
 const { syncRecent } = require('../../wati/services/watiSync');
+const { waitUntil } = require('../../../utils/waitUntil');
 const env = require('../../../config/env');
 
 const CALL_POLL_MIN = Number(process.env.CALL_POLL_MINUTES || 15);
@@ -298,35 +299,40 @@ async function reconcileOutgoingCalls() {
  * Bigin also mirrors the inbound calls, so upsertBiginCall links those to the TeleCMI row
  * we already hold rather than creating a duplicate.
  */
+const FULL_CALL_DAYS = 30;
+
+async function pullBiginCalls({ full = false } = {}) {
+  const startedAt = new Date();
+  const since = full ? Date.now() - FULL_CALL_DAYS * 86400000 : await sinceFor('biginCalls', async () => {
+    const c = await Call.findOne({ source: 'bigin' }, { startedAt: 1 })
+      .sort({ startedAt: -1 })
+      .lean();
+    return c && c.startedAt ? new Date(c.startedAt).getTime() : null;
+  });
+  console.log(`[reconcile bigin] window ${fmtWindow(since)}`);
+
+  const t = await biginCalls.syncSince(since, {
+    minDurationSec: env.TELECMI_MIN_DURATION_SEC,
+    differentOnly: full,
+  });
+  if (t.skipped) return;
+
+  await commit('biginCalls', startedAt);
+
+  if (t.created || t.linked) {
+    require('./journeyCache').invalidate();
+    console.log(
+      `[reconcile bigin] ${t.total} seen — ${t.created} new (${t.queued} queued), ` +
+        `${t.linked} linked to existing TeleCMI rows, ${t.updated} refreshed`
+    );
+  }
+}
+
 async function reconcileBiginCalls() {
   if (running.bigin) return;
   running.bigin = true;
-
-  const startedAt = new Date();
-
   try {
-    const since = await sinceFor('biginCalls', async () => {
-      const c = await Call.findOne({ source: 'bigin' }, { startedAt: 1 })
-        .sort({ startedAt: -1 })
-        .lean();
-      return c && c.startedAt ? new Date(c.startedAt).getTime() : null;
-    });
-    console.log(`[reconcile bigin] window ${fmtWindow(since)}`);
-
-    const t = await biginCalls.syncSince(since, {
-      minDurationSec: env.TELECMI_MIN_DURATION_SEC,
-    });
-    if (t.skipped) return;
-
-    await commit('biginCalls', startedAt);
-
-    if (t.created || t.linked) {
-      require('./journeyCache').invalidate();
-      console.log(
-        `[reconcile bigin] ${t.total} seen — ${t.created} new (${t.queued} queued), ` +
-          `${t.linked} linked to existing TeleCMI rows, ${t.updated} refreshed`
-      );
-    }
+    await pullBiginCalls();
   } catch (err) {
     console.warn('[reconcile bigin] failed:', err.message);
   } finally {
@@ -451,52 +457,54 @@ async function nightlyOpenDealResync() {
 // The contact webhook comes through Zoho Flow, which drops deliveries (a whole
 // egress host went dark on 2026-10-22). Same cursor pattern as deals, so a missed
 // contact lands within CONTACT_POLL_MIN instead of never.
+async function pullContacts({ full = false } = {}) {
+  const startedAt = new Date();
+  const Contact = require('../../leads/models/Contact');
+  const {
+    fetchContactsModifiedSince,
+    fromBiginRecord,
+    upsertContact,
+  } = require('../../leads/services/contactStore');
+
+  const since = full ? 0 : await sinceFor('contacts', seedFromNewestContact);
+  console.log(`[reconcile contacts] window ${fmtWindow(since)}`);
+
+  const rows = (await fetchContactsModifiedSince(since)).map(fromBiginRecord).filter(Boolean);
+  // Skip what the webhook already stored at this exact Bigin version, so the
+  // log counts real catches and the poll doesn't rewrite every row it re-reads.
+  const have = await Contact.find(
+    { zohoId: { $in: rows.map((c) => c.zohoId) } },
+    { zohoId: 1, modifiedTime: 1 }
+  ).lean();
+  const storedAt = new Map(have.map((c) => [c.zohoId, c.modifiedTime ? c.modifiedTime.getTime() : 0]));
+
+  let created = 0;
+  let updated = 0;
+  for (const c of rows) {
+    const prev = storedAt.get(c.zohoId);
+    const mt = c.modifiedTime ? c.modifiedTime.getTime() : 0;
+    if (prev !== undefined && prev >= mt) continue;
+    await upsertContact(c, 'poll');
+    if (prev === undefined) created += 1;
+    else updated += 1;
+  }
+
+  await commit('contacts', startedAt);
+
+  if (created || updated) {
+    require('../../leads/services/leadList').invalidateLeadListCache();
+    require('../../leads/services/funnel').invalidateFunnelCache();
+    console.log(
+      `[reconcile contacts] ${rows.length} seen — ${created} missed by the webhook, ${updated} refreshed`
+    );
+  }
+}
+
 async function reconcileContacts() {
   if (running.contacts) return;
   running.contacts = true;
-
-  const startedAt = new Date();
-
   try {
-    const Contact = require('../../leads/models/Contact');
-    const {
-      fetchContactsModifiedSince,
-      fromBiginRecord,
-      upsertContact,
-    } = require('../../leads/services/contactStore');
-
-    const since = await sinceFor('contacts', seedFromNewestContact);
-    console.log(`[reconcile contacts] window ${fmtWindow(since)}`);
-
-    const rows = (await fetchContactsModifiedSince(since)).map(fromBiginRecord).filter(Boolean);
-    // Skip what the webhook already stored at this exact Bigin version, so the
-    // log counts real catches and the poll doesn't rewrite every row it re-reads.
-    const have = await Contact.find(
-      { zohoId: { $in: rows.map((c) => c.zohoId) } },
-      { zohoId: 1, modifiedTime: 1 }
-    ).lean();
-    const storedAt = new Map(have.map((c) => [c.zohoId, c.modifiedTime ? c.modifiedTime.getTime() : 0]));
-
-    let created = 0;
-    let updated = 0;
-    for (const c of rows) {
-      const prev = storedAt.get(c.zohoId);
-      const mt = c.modifiedTime ? c.modifiedTime.getTime() : 0;
-      if (prev !== undefined && prev >= mt) continue;
-      await upsertContact(c, 'poll');
-      if (prev === undefined) created += 1;
-      else updated += 1;
-    }
-
-    await commit('contacts', startedAt);
-
-    if (created || updated) {
-      require('../../leads/services/leadList').invalidateLeadListCache();
-      require('../../leads/services/funnel').invalidateFunnelCache();
-      console.log(
-        `[reconcile contacts] ${rows.length} seen — ${created} missed by the webhook, ${updated} refreshed`
-      );
-    }
+    await pullContacts();
   } catch (err) {
     console.warn('[reconcile contacts] failed:', err.message);
   } finally {
@@ -504,49 +512,131 @@ async function reconcileContacts() {
   }
 }
 
+/**
+ * Deals we do not already hold at this exact Bigin version.
+ *
+ * `full` leaves out deals we never held that have no contact, as the nightly open-deal
+ * resync does: nothing can tie them to a person, and Bigin has some 2,850 of them.
+ */
+async function onlyChangedDeals(deals, { full = false } = {}) {
+  const have = await Deal.find(
+    { zohoId: { $in: deals.map((d) => String(d.id)) } },
+    { zohoId: 1, modifiedTime: 1 }
+  ).lean();
+  const held = new Map(have.map((d) => [d.zohoId, d.modifiedTime ? new Date(d.modifiedTime).getTime() : null]));
+  return deals.filter((d) => {
+    if (full && !held.has(String(d.id)) && !(d.Contact_Name && d.Contact_Name.id)) return false;
+    return !d.Modified_Time || held.get(String(d.id)) !== new Date(d.Modified_Time).getTime();
+  });
+}
+
+/** Deals whose stage or amount is not what Bigin has, though the version matches. */
+async function driftedDeals(deals) {
+  const have = await Deal.find({}, { zohoId: 1, stage: 1, amount: 1 }).lean();
+  const held = new Map(have.map((d) => [d.zohoId, d]));
+  return new Set(
+    deals
+      .filter((d) => {
+        const mine = held.get(String(d.id));
+        return mine && ((mine.stage || null) !== (d.Stage || null) || (mine.amount || 0) !== (Number(d.Amount) || 0));
+      })
+      .map((d) => d.id)
+  );
+}
+
+/**
+ * `changedOnly` skips deals we already hold: each one costs Bigin reads of its own.
+ * `full` reads every deal in Bigin, and also checks stage, amount and pitch.
+ */
+async function pullDeals({ changedOnly = false, full = false } = {}) {
+  const startedAt = new Date();
+  const since = full ? 0 : await sinceFor('deals', seedFromNewestDeal);
+  console.log(`[reconcile deals] window ${fmtWindow(since)}`);
+
+  const listed = await fetchDealsModifiedSince(since);
+  let deals = listed;
+  if (changedOnly) {
+    const changed = new Set((await onlyChangedDeals(listed, { full })).map((d) => d.id));
+    const drifted = full ? await driftedDeals(listed) : new Set();
+    deals = listed.filter((d) => changed.has(d.id) || drifted.has(d.id));
+  }
+
+  // Oldest change first. A closed deal stamps its outcome on the contact's calls, so
+  // when one contact has two in the window the newer must be written last.
+  let tagged = 0;
+  for (const d of [...deals].reverse()) {
+    const r = await upsertDeal(d, 'poll');
+    tagged += r.tagged;
+  }
+  if (full) await require('../../deals/services/pitchSync').syncPitchFields({ rows: listed });
+
+  await commit('deals', startedAt);
+
+  if (deals.length) {
+    console.log(`[reconcile] ${deals.length} deal(s) refreshed, ${tagged} call(s) re-tagged`);
+  }
+}
+
+/** Deals deleted in Bigin: neither the webhook nor the modified-since poll ever sees them. */
+async function pruneDeals() {
+  const { pruneDeletedDeals } = require('../../deals/services/dealPrune');
+  const r = await pruneDeletedDeals();
+  if (!r.skipped && r.deleted.length) {
+    console.log(
+      `[deal prune] ${r.deleted.length} deleted in Bigin removed — ` +
+        `${r.untagged} call(s) untagged, ${r.retagged} re-tagged`
+    );
+  }
+}
+
 async function reconcileDeals() {
   if (running.deals) return;
   running.deals = true;
-
-  const startedAt = new Date();
-
   try {
-    const since = await sinceFor('deals', seedFromNewestDeal);
-    console.log(`[reconcile deals] window ${fmtWindow(since)}`);
-
-    const deals = await fetchDealsModifiedSince(since);
-    let tagged = 0;
-    for (const d of deals) {
-      const r = await upsertDeal(d, 'poll');
-      tagged += r.tagged;
-    }
-
-    await commit('deals', startedAt);
-
-    if (deals.length) {
-      console.log(`[reconcile] ${deals.length} deal(s) refreshed, ${tagged} call(s) re-tagged`);
-    }
+    await pullDeals();
   } catch (err) {
     console.warn('[reconcile deals] failed:', err.message);
   }
 
-  // Deals deleted in Bigin: neither the webhook nor the modified-since poll ever
-  // sees them. Same lock as the poll, so the two never interleave.
+  // Same lock as the poll, so the two never interleave.
   try {
-    const { pruneDeletedDeals } = require('../../deals/services/dealPrune');
-    const r = await pruneDeletedDeals();
-    if (!r.skipped && r.deleted.length) {
-      console.log(
-        `[deal prune] ${r.deleted.length} deleted in Bigin removed — ` +
-          `${r.untagged} call(s) untagged, ${r.retagged} re-tagged`
-      );
-    }
+    await pruneDeals();
   } catch (err) {
     console.warn('[deal prune] failed:', err.message);
   } finally {
     running.deals = false;
   }
 }
+
+/**
+ * The same pulls for the Sync button (services/biginSync.js). Each waits its turn after
+ * a poll already out rather than joining it, since that poll may have read Bigin before
+ * the change the person is looking for; and each throws, so the button can say so.
+ */
+async function holding(flag, work) {
+  await waitUntil(() => !running[flag]);
+  running[flag] = true;
+  try {
+    return await work();
+  } finally {
+    running[flag] = false;
+  }
+}
+const syncBiginCallsNow = ({ full = false } = {}) => holding('bigin', () => pullBiginCalls({ full }));
+const syncContactsNow = ({ full = false } = {}) =>
+  holding('contacts', async () => {
+    await pullContacts({ full });
+    if (!full) return;
+    // Contacts deleted in Bigin, as every night; contactPrune has the safety rules.
+    const r = await require('../../leads/services/contactPrune').pruneDeletedContacts();
+    if (r.refused) console.warn(`[contact prune] refused: ${r.refused}`);
+    else if (r.deleted) console.log(`[contact prune] ${r.deleted} deleted in Bigin removed`);
+  });
+const syncDealsNow = ({ full = false } = {}) =>
+  holding('deals', async () => {
+    await pullDeals({ changedOnly: true, full });
+    await pruneDeals();
+  });
 
 async function transcribePending() {
   if (running.transcribe || !elevenlabs.isConfigured()) return;
@@ -873,6 +963,9 @@ module.exports = {
   nightlyOpenDealResync,
   reconcileDeals,
   reconcileContacts,
+  syncBiginCallsNow,
+  syncContactsNow,
+  syncDealsNow,
   transcribePending,
   gradePending,
   reviewPitches,

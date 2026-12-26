@@ -155,4 +155,4 @@ async function buildAnalytics() {
   }
 }
 
-module.exports = { getAnalytics };
+module.exports = { getAnalytics, reloadAnalyticsCache: cache.reload };

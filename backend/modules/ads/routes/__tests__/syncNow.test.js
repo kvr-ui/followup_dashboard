@@ -209,7 +209,7 @@ test('a full sync by hand: once every 30 minutes, whatever server or attempt cam
   assert.match(await said(0), /^429 Full sync ran less than a minute ago\. Try again in 30 minutes, or/);
   assert.equal(
     await said(10),
-    "429 Full sync ran 10 minutes ago. Try again in 20 minutes, or use Sync for today's figures."
+    "429 Full sync ran 10 minutes ago. Try again in 20 minutes, or use Sync Meta for today's figures."
   );
   assert.match(await said(1), /ran 1 minute ago\. Try again in 29 minutes/);
   // Rows another server wrote: one still running, one failed.

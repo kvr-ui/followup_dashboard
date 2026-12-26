@@ -370,6 +370,7 @@ module.exports = {
   buildFunnel,
   buildWonLeads,
   invalidateFunnelCache,
+  reloadFunnelCache: cache.reload,
   selectFunnel,
   selectWonLeads,
   funnelSourceName,

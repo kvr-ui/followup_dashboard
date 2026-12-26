@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createMetaSync, onSync } from '../metaSync.js';
+import { createSync, onSync } from '../sync.js';
 import { createLatestRunner, createLoadTracker } from '../loadTracker.js';
 import { createResponseCache } from '../responseCache.js';
 
-function setup(polls, { post } = {}) {
+function setup(polls, { post, state = 'started', name = 'Meta', giveUpMs = 5000 } = {}) {
   const log = [];
   const toast = {
     loading: (m) => (log.push(m), 7),
@@ -16,13 +16,13 @@ function setup(polls, { post } = {}) {
   const api = async (path, o) => {
     if (o) {
       if (post) throw post;
-      return { state: 'started' };
+      return { state };
     }
     const next = polls.length > 1 ? polls.shift() : polls[0];
     if (next instanceof Error) throw next;
     return next;
   };
-  const sync = createMetaSync({ api, toast, clearCache: () => log.push('clear'), pollMs: 1, giveUpMs: 60 });
+  const sync = createSync({ name, path: '/x', api, toast, clearCache: () => log.push('clear'), pollMs: 1, giveUpMs });
   return { log, sync };
 }
 const running = { running: true };
@@ -54,11 +54,41 @@ test('parts that could not be refreshed are named', async () => {
   assert.ok(log.includes('Synced with Meta, except new leads'));
 });
 
+test('pressed again within a minute: says so, and still reloads the page', async () => {
+  const { log, sync } = setup([done], { state: 'fresh', name: 'Bigin' });
+  assert.equal(await sync(), 'T');
+  assert.deepEqual(log, [
+    'Syncing with Bigin…',
+    'clear',
+    'Already up to date with Bigin: synced less than a minute ago',
+    'dismiss 7',
+  ]);
+});
+
 test('a dropped poll or two is ridden out; a dead server or an endless run is not', async () => {
   const blip = new Error('network');
   assert.equal(await setup([running, blip, blip, done]).sync(), 'T');
   assert.equal(await setup([blip]).sync(), null);
-  assert.equal(await setup([running]).sync(), null);
+  assert.equal(await setup([running], { giveUpMs: 30 }).sync(), null);
+});
+
+test('a full sync starts at its own address, reports at the shared one, and has its own words', async () => {
+  const asked = [];
+  const said = [];
+  const say = (m) => (said.push(m), 1);
+  const sync = createSync({
+    name: 'Bigin',
+    path: '/x',
+    startPath: '/x/full',
+    busyText: 'Full…',
+    doneText: 'Full done',
+    api: async (path, o) => (asked.push(`${o ? o.method : 'GET'} ${path}`), o ? { state: 'started' } : done),
+    toast: { loading: say, success: say, info: say, error: say, dismiss() {} },
+    clearCache() {},
+  });
+  await sync();
+  assert.deepEqual(asked, ['POST /x/full', 'GET /x']);
+  assert.deepEqual(said, ['Full…', 'Full done']);
 });
 
 test('logging out mid-sync stops the polling and leaves no toast behind', async () => {

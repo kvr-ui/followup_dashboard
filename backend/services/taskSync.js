@@ -7,8 +7,9 @@
 // This closes that hole. Same shape as the call/deal reconcilers.
 const zoho = require('./zoho');
 const Task = require('../models/Task');
-const { upsertTask } = require('./taskStore');
+const { upsertTask, taskSummary } = require('./taskStore');
 const { sinceFor, commit, fmtWindow } = require('./lookback');
+const { waitUntil } = require('../utils/waitUntil');
 
 const TASK_POLL_MIN = Number(process.env.TASK_POLL_MINUTES || 15);
 
@@ -66,34 +67,104 @@ async function seedFromNewestTask() {
   return (await pick('body.Modified_Time')) ?? (await pick('body.Created_Time'));
 }
 
+const sameTask = (a, b) =>
+  ['subject', 'status', 'dueDate', 'ownerName', 'category'].every((k) => (a[k] || null) === (b[k] || null));
+
+/**
+ * The full sync's version of onlyChanged. A contact's older tasks survive only as
+ * summaries in its history, without Bigin's modified time, so those are compared by
+ * content. Without this every one of them would be written again on every full sync.
+ *
+ * A task moved to another contact in Bigin leaves an old copy with the first one, so
+ * the copy that counts is the one its present contact holds. A contact holding a task
+ * twice is written too: that drops the second copy (see mergeInto).
+ */
+async function onlyDifferent(rows) {
+  const docs = await Task.find(
+    {},
+    { zohoId: 1, 'body.Modified_Time': 1, 'body.Who_Id.id': 1, taskHistory: 1 }
+  ).lean();
+  const version = new Map();
+  const copies = new Map(); // of each task: under its contact, and anywhere
+  const add = (key, h) => (copies.get(key) || copies.set(key, []).get(key)).push(h);
+  for (const d of docs) {
+    if (d.zohoId) version.set(d.zohoId, d.body && d.body.Modified_Time);
+    const contact = d.body && d.body.Who_Id && d.body.Who_Id.id;
+    for (const h of d.taskHistory || []) {
+      if (!h.zohoId) continue;
+      add(h.zohoId, h);
+      if (contact) add(`${contact}:${h.zohoId}`, h);
+    }
+  }
+  return rows.filter((t) => {
+    const id = String(t.id);
+    const contact = (t.Who_Id && t.Who_Id.id) || (t.Related_To && t.Related_To.id);
+    const held = copies.get(contact ? `${contact}:${id}` : id) || [];
+    if (held.length > 1) return true;
+    if (t.Modified_Time && version.get(id) === t.Modified_Time) return false;
+    return !held.length || !sameTask(held[0], taskSummary(t));
+  });
+}
+
+/** Tasks we do not already hold, complete, at this exact Bigin version. */
+async function onlyChanged(rows) {
+  const have = await Task.find(
+    { zohoId: { $in: rows.map((t) => String(t.id)) }, phoneKey: { $ne: null } },
+    { zohoId: 1, 'body.Modified_Time': 1 }
+  ).lean();
+  const held = new Map(have.map((t) => [t.zohoId, t.body && t.body.Modified_Time]));
+  return rows.filter((t) => !t.Modified_Time || held.get(String(t.id)) !== t.Modified_Time);
+}
+
+/**
+ * Bring in every task modified since the cursor, then advance it. Throws on any
+ * failure, leaving the cursor put so the next run retries this same window.
+ *
+ * `changedOnly` skips what we already hold: the Sync button's fast path. The poll
+ * re-reads its whole window, which is what repairs a half-finished write.
+ * `full` reads every task in Bigin and writes those that differ from ours.
+ */
+async function pullTasks({ changedOnly = false, full = false } = {}) {
+  // Stamped before the fetch: anything modified mid-poll must survive to the next.
+  const startedAt = new Date();
+  const since = full ? 0 : await sinceFor('tasks', seedFromNewestTask);
+  console.log(`[reconcile tasks] window ${fmtWindow(since)}`);
+
+  let rows = await fetchTasksModifiedSince(since);
+  if (full) rows = await onlyDifferent(rows);
+  else if (changedOnly) rows = await onlyChanged(rows);
+
+  let ingested = 0;
+  for (const row of rows) {
+    // enrich: the payload carries a contact id but not always a phone, and the
+    // phone is what matches a lead to its calls. Throttled + cached in zoho.js.
+    const doc = await upsertTask(row, { enrich: true });
+    if (doc) ingested += 1;
+  }
+
+  // Only now is the window truly closed.
+  await commit('tasks', startedAt);
+  if (rows.length) console.log(`[reconcile] ${ingested} task(s) synced from Bigin`);
+}
+
 async function reconcileTasks() {
   if (running || !zoho.isConfigured()) return;
   running = true;
-
-  // Stamped before the fetch: anything modified mid-poll must survive to the next.
-  const startedAt = new Date();
-
   try {
-    const since = await sinceFor('tasks', seedFromNewestTask);
-    console.log(`[reconcile tasks] window ${fmtWindow(since)}`);
-
-    const rows = await fetchTasksModifiedSince(since);
-
-    let ingested = 0;
-    for (const row of rows) {
-      // enrich: the payload carries a contact id but not always a phone, and the
-      // phone is what matches a lead to its calls. Throttled + cached in zoho.js.
-      const doc = await upsertTask(row, { enrich: true });
-      if (doc) ingested += 1;
-    }
-
-    // Only now is the window truly closed.
-    await commit('tasks', startedAt);
-
-    if (rows.length) console.log(`[reconcile] ${ingested} task(s) synced from Bigin`);
+    await pullTasks();
   } catch (err) {
-    // No commit — the cursor stays put, so the next poll retries this same window.
     console.warn('[reconcile tasks] failed:', err.message);
+  } finally {
+    running = false;
+  }
+}
+
+/** For the Sync button: waits its turn after a poll already out, and throws on failure. */
+async function syncTasksNow({ full = false } = {}) {
+  await waitUntil(() => !running);
+  running = true;
+  try {
+    await pullTasks({ changedOnly: true, full });
   } finally {
     running = false;
   }
@@ -110,4 +181,4 @@ function start() {
   setInterval(reconcileTasks, TASK_POLL_MIN * 60 * 1000);
 }
 
-module.exports = { start, reconcileTasks, fetchTasksModifiedSince };
+module.exports = { start, reconcileTasks, syncTasksNow, fetchTasksModifiedSince };

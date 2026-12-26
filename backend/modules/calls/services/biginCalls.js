@@ -187,11 +187,11 @@ async function upsertBiginCall(row, leadIndex, extByEmail, { minDurationSec = 0 
  * Fetch Bigin calls that started on or after `since`.
  * Sorted newest-first and stops at the first page that predates the window.
  */
-async function fetchCallsSince(since) {
+async function fetchCallsSince(since, { maxPages = 20 } = {}) {
   const out = [];
   const cutoff = new Date(since).getTime();
 
-  for (let page = 1; page <= 20; page++) {
+  for (let page = 1; page <= maxPages; page++) {
     const r = await zoho.apiGet(
       `/Calls?per_page=200&page=${page}&sort_by=Call_Start_Time&sort_order=desc`
     );
@@ -222,13 +222,29 @@ function extensionsByEmail() {
   return out;
 }
 
+/** Calls we do not hold, or hold without the length or recording Bigin now has. */
+async function onlyDifferentCalls(rows) {
+  const have = await Call.find(
+    { biginCallId: { $in: rows.map((r) => String(r.id)) } },
+    { biginCallId: 1, biginDurationSec: 1, recordingUrl: 1 }
+  ).lean();
+  const held = new Map(have.map((c) => [c.biginCallId, c]));
+  return rows.filter((r) => {
+    const c = held.get(String(r.id));
+    if (!c || (c.biginDurationSec || 0) !== (Number(r.Call_Duration_in_seconds) || 0)) return true;
+    return Boolean(r.Voice_Recording__s) && !c.recordingUrl;
+  });
+}
+
 /**
  * Ingest every Bigin call since `since`. Returns a tally.
+ * `differentOnly` is for a long window: it skips the calls that would change nothing.
  */
-async function syncSince(since, { minDurationSec = 0 } = {}) {
+async function syncSince(since, { minDurationSec = 0, differentOnly = false } = {}) {
   if (!zoho.isConfigured()) return { skipped: true, created: 0, linked: 0, updated: 0 };
 
-  const rows = await fetchCallsSince(since);
+  let rows = await fetchCallsSince(since, differentOnly ? { maxPages: 100 } : {});
+  if (differentOnly) rows = await onlyDifferentCalls(rows);
   const leadIndex = await buildLeadIndex();
   const extByEmail = extensionsByEmail();
 

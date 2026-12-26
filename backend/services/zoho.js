@@ -101,13 +101,19 @@ function reserveSlot() {
   return zohoQueue;
 }
 
+// A read that hangs is given up on. Writes are not: cutting one off would leave us not
+// knowing whether Bigin had accepted it.
+const READ_TIMEOUT_MS = 30 * 1000;
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function zohoFetch(path, options = {}, attempt = 0) {
   await reserveSlot();
 
   const token = await getAccessToken();
+  const reading = !options.method || options.method === 'GET';
   const res = await fetch(`${ZOHO_API_URL}${API_BASE}${path}`, {
+    ...(reading ? { signal: AbortSignal.timeout(READ_TIMEOUT_MS) } : {}),
     ...options,
     headers: {
       Authorization: `Zoho-oauthtoken ${token}`,

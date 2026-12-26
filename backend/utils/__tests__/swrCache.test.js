@@ -130,3 +130,26 @@ test('refresh forces a load and is shared while in flight', async () => {
   assert.equal(b, 2);
   assert.equal(loads, 2);
 });
+
+test('reload waits for a load that began after it, not one already on its way', async () => {
+  let db = 'old';
+  const gate = deferred();
+  let loads = 0;
+  const c = createSwrCache({
+    name: 't',
+    ttlMs: 1000,
+    load: async () => {
+      loads += 1;
+      const seen = db;
+      if (loads === 1) await gate.promise;
+      return seen;
+    },
+  });
+  c.get(); // reads before the write
+  db = 'new';
+  const done = c.reload();
+  gate.resolve();
+  assert.equal(await done, 'new');
+  assert.equal(await c.get(), 'new');
+  assert.equal(loads, 2);
+});

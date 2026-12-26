@@ -6,18 +6,12 @@
 // ~1.4s join again. Instead we build the whole set ONCE and then filter and page
 // it in memory. It's small (about 2,700 leads / ~1.3 MB), so this is cheap.
 //
-// Same shape as the task-list cache in controllers/taskController.js:
-// stale-while-revalidate, warmed at boot, invalidated on write.
+// Same cache as the task list's: stale-while-revalidate, warmed at boot,
+// invalidated on write.
 const Deal = require('../models/Deal');
+const { createSwrCache } = require('../../../utils/swrCache');
 
 const TTL_MS = Number(process.env.JOURNEY_CACHE_TTL_MS || 60000);
-
-let cache = null;
-let cachedAt = 0;
-let refreshing = null;
-// See utils/swrCache's generation guard: guards against a refresh that began before a
-// deal/call write completing after invalidate() and re-marking stale data fresh.
-let generation = 0;
 
 /** The expensive bit: join every closed deal to its calls. Runs once per TTL. */
 async function loadJourneys() {
@@ -112,39 +106,16 @@ async function buildJourneys() {
   ]);
 }
 
-async function getJourneys() {
-  const fresh = cache && Date.now() - cachedAt < TTL_MS;
-  if (fresh) return cache;
+const cache = createSwrCache({ name: 'journeys', ttlMs: TTL_MS, load: () => loadJourneys() });
 
-  if (!refreshing) {
-    const startGen = generation;
-    refreshing = loadJourneys()
-      .then((rows) => {
-        cache = rows;
-        // If a write invalidated us mid-load, keep this (pre-write) snapshot stale
-        // so the next read rebuilds with the write included.
-        cachedAt = generation === startGen ? Date.now() : 0;
-        return rows;
-      })
-      .finally(() => {
-        refreshing = null;
-      });
-  }
-
-  // Stale-while-revalidate: hand back the old copy instantly if we have one, so
-  // a webhook or a slow Atlas read never makes the dashboard hang.
-  return cache || refreshing;
-}
+const getJourneys = () => cache.get();
 
 /** Called after any deal/call write, so the next read reflects it immediately. */
-function invalidate() {
-  cachedAt = 0;
-  generation += 1;
-}
+const invalidate = () => cache.invalidate();
 
 async function warm() {
   const rows = await getJourneys();
   console.log(`Journey cache warmed: ${rows.length} closed leads`);
 }
 
-module.exports = { getJourneys, invalidate, warm };
+module.exports = { getJourneys, invalidate, reload: cache.reload, warm };

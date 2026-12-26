@@ -88,13 +88,16 @@ Three access levels appear below, copied from the router that enforces each one:
   - `PUT /api/ads/campaign-aliases/:key` — Change what an existing alias points at.
   - `DELETE /api/ads/campaign-aliases/:key` — Untriage a UTM string — put it back on the unresolved worklist.
   - `GET /api/ads/sync/history` — The sync audit trail, newest first — plus whether one is running right now.
-  - `POST /api/ads/sync/now` — The Sync button: fetch this month (and the last 7 days) from Meta, in seconds.
+  - `POST /api/ads/sync/now` — The Sync Meta button: fetch this month (and the last 7 days) from Meta, in seconds.
   - `GET /api/ads/sync/now` — Whether a sync is running, how the last one ended, and how old the figures are.
   - `POST /api/ads/sync` — Start a full Meta sync now. Answers 202 once the run has STARTED, not when it finishes.
 - [Web lead ingest](#web-lead-ingest)
   - `POST /api/leads/web` — Capture a landing-page lead with the UTM tags from the click URL.
   - `GET /api/leads/web` — Stored web leads, newest first.
 - [WhatsApp, users & health](#whatsapp-users-health)
+  - `POST /api/bigin/sync` — The Sync Bigin button: bring in follow-ups, leads, deals and calls changed in Bigin, now.
+  - `POST /api/bigin/sync/full` — Full Bigin sync: read every deal, lead and follow-up and 30 days of calls, and fix what differs.
+  - `GET /api/bigin/sync` — Whether a Bigin sync is running, how the last one ended, and how old the data is.
   - `GET /api/wati/templates` — Approved WATI template names, for the WhatsApp composer in the task drawer.
   - `GET /api/users` — All dashboard users, oldest first. Password hashes are never returned.
   - `POST /api/users` — Create a sales or admin user.
@@ -3155,7 +3158,7 @@ Served by `backend/modules/ads/routes/ads.js`.
 
 ### `POST /api/ads/sync/now`
 
-**Admin only.** The Sync button: fetch this month (and the last 7 days) from Meta, in seconds.
+**Admin only.** The Sync Meta button: fetch this month (and the last 7 days) from Meta, in seconds.
 
 > Answers 202 at once; poll GET /api/ads/sync/now until `running` is false. `state` is "started", "running" (joined a sync already out) or "fresh" (synced under a minute ago).
 
@@ -3280,7 +3283,7 @@ const json = await res.json();
 | --- | --- |
 | `400` | Provide both 'from' and 'to', or neither. |
 | `409` | A sync is already in progress. Try again once it finishes. |
-| `429` | Full sync ran 10 minutes ago. Try again in 20 minutes, or use Sync for today's figures. |
+| `429` | Full sync ran 10 minutes ago. Try again in 20 minutes, or use Sync Meta for today's figures. |
 | `503` | Meta is not configured (set META_ACCESS_TOKEN and META_AD_ACCOUNT_ID). |
 
 Served by `backend/modules/ads/routes/ads.js`.
@@ -3413,6 +3416,126 @@ Served by `backend/modules/ads/controllers/webLeadController.js`.
 ## WhatsApp, users & health
 
 The remaining surfaces: WATI templates, user administration, and the liveness probe.
+
+### `POST /api/bigin/sync`
+
+**Any logged-in user.** The Sync Bigin button: bring in follow-ups, leads, deals and calls changed in Bigin, now.
+
+> Answers 202 at once; poll GET /api/bigin/sync until `running` is false. `state` is "started", "running" (joined a sync already out) or "fresh" (synced under a minute ago). One sync a minute over all users and servers. Reads Bigin only.
+
+**Request**
+
+```bash
+curl -X POST 'http://localhost:3000/api/bigin/sync' \
+  -H 'Authorization: Bearer <YOUR_TOKEN>'
+```
+
+```js
+const res = await fetch('/api/bigin/sync', {
+  method: 'POST',
+  headers: {
+    Authorization: `Bearer ${token}`,
+  },
+});
+const json = await res.json();
+```
+
+**Response** `200`
+
+```json
+{
+  "success": true,
+  "state": "started"
+}
+```
+
+**Errors**
+
+| Status | Message |
+| --- | --- |
+| `429` | Bigin is limiting requests right now. Try again in 5 minutes. |
+| `503` | Bigin is not connected on this server. |
+
+Served by `backend/routes/biginSync.js`.
+
+### `POST /api/bigin/sync/full`
+
+**Admin only.** Full Bigin sync: read every deal, lead and follow-up and 30 days of calls, and fix what differs.
+
+> Takes a few minutes; poll GET /api/bigin/sync. Once every 30 minutes over all servers, 5 after a failure.
+
+**Request**
+
+```bash
+curl -X POST 'http://localhost:3000/api/bigin/sync/full' \
+  -H 'Authorization: Bearer <YOUR_TOKEN>'
+```
+
+```js
+const res = await fetch('/api/bigin/sync/full', {
+  method: 'POST',
+  headers: {
+    Authorization: `Bearer ${token}`,
+  },
+});
+const json = await res.json();
+```
+
+**Response** `200`
+
+```json
+{
+  "success": true,
+  "state": "started"
+}
+```
+
+**Errors**
+
+| Status | Message |
+| --- | --- |
+| `403` | Admin access required |
+| `429` | Full Bigin sync ran 10 minutes ago. Try again in 20 minutes, or use Sync Bigin for the latest changes. |
+| `503` | Bigin is not connected on this server. |
+
+Served by `backend/routes/biginSync.js`.
+
+### `GET /api/bigin/sync`
+
+**Any logged-in user.** Whether a Bigin sync is running, how the last one ended, and how old the data is.
+
+> `skipped` names the parts that failed although the rest was brought in.
+
+**Request**
+
+```bash
+curl 'http://localhost:3000/api/bigin/sync' \
+  -H 'Authorization: Bearer <YOUR_TOKEN>'
+```
+
+```js
+const res = await fetch('/api/bigin/sync', {
+  headers: {
+    Authorization: `Bearer ${token}`,
+  },
+});
+const json = await res.json();
+```
+
+**Response** `200`
+
+```json
+{
+  "success": true,
+  "running": false,
+  "error": null,
+  "skipped": [],
+  "lastSyncedAt": "2026-12-26T05:10:00.000Z",
+  "lastFullAt": null
+}
+```
+
+Served by `backend/routes/biginSync.js`.
 
 ### `GET /api/wati/templates`
 

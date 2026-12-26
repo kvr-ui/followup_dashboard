@@ -560,4 +560,4 @@ async function buildLeadList(query, user) {
   };
 }
 
-module.exports = { buildLeadList, warmLeadListCache, invalidateLeadListCache, groupLeads, selectRows };
+module.exports = { buildLeadList, warmLeadListCache, invalidateLeadListCache, reloadLeadListCache: listCache.reload, groupLeads, selectRows };

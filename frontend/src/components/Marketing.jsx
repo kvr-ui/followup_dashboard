@@ -500,7 +500,7 @@ export default function Marketing() {
           {/* ---------------- Sync ---------------- */}
           <Section
             title="Full sync"
-            meta="Re-reads everything for the dates above, in a few minutes. Once every 30 minutes at most. For today’s figures, use Sync at the top."
+            meta="Re-reads everything for the dates above, in a few minutes. Once every 30 minutes at most. For today’s figures, use Sync Meta at the top."
             actions={
               <button onClick={syncNow} disabled={syncBusy || running}>
                 <Icon name="refresh" size={14} />

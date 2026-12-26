@@ -15,6 +15,8 @@
 //                          // kicks a refresh behind if it is stale
 //   cache.value()          // the value we have, or null — no side effects at all
 //   cache.invalidate()     // after a write: the next read reloads and sees it
+//   await cache.reload()   // after a write, when the caller must SEE it: waits for a load
+//                          // that began after now
 //   await cache.refresh()  // force a load now (one in flight at a time, shared)
 //
 // `load(prev)` receives the previous value so an incremental loader can fold
@@ -79,11 +81,18 @@ function createSwrCache({ name, ttlMs, load }) {
     gen += 1;
   }
 
+  async function reload() {
+    invalidate();
+    // A load already on its way may have read before the write; it does not count.
+    if (inflight) await inflight.catch(() => {});
+    return refresh();
+  }
+
   function stats() {
     return { name, at, stale: !fresh(), refreshing: Boolean(inflight), error: lastError, loadMs };
   }
 
-  return { get, peek, value: current, refresh, invalidate, stats };
+  return { get, peek, value: current, refresh, reload, invalidate, stats };
 }
 
 module.exports = { createSwrCache };

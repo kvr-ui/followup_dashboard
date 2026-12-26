@@ -56,7 +56,7 @@ export default function Dashboard({ user, onLogout }) {
 
   return (
     <div className="app">
-      <TopBar user={user} onLogout={onLogout} onHome={() => go(HOME.module, HOME.tab)}>
+      <TopBar user={user} onLogout={onLogout} onHome={() => go(HOME.module, HOME.tab)} biginData={Boolean(leadKey || (tab && !tab.noBigin))}>
         <GlobalSearch />
       </TopBar>
 

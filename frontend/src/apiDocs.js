@@ -1546,7 +1546,7 @@ export const GROUPS = [
         method: 'POST',
         path: '/api/ads/sync/now',
         auth: ADMIN,
-        summary: 'The Sync button: fetch this month (and the last 7 days) from Meta, in seconds.',
+        summary: 'The Sync Meta button: fetch this month (and the last 7 days) from Meta, in seconds.',
         source: 'backend/modules/ads/routes/ads.js',
         note:
           'Answers 202 at once; poll GET /api/ads/sync/now until `running` is false. `state` is ' +
@@ -1583,7 +1583,7 @@ export const GROUPS = [
         errors: [
           ['400', "Provide both 'from' and 'to', or neither."],
           ['409', 'A sync is already in progress. Try again once it finishes.'],
-          ['429', "Full sync ran 10 minutes ago. Try again in 20 minutes, or use Sync for today's figures."],
+          ['429', "Full sync ran 10 minutes ago. Try again in 20 minutes, or use Sync Meta for today's figures."],
           ['503', 'Meta is not configured (set META_ACCESS_TOKEN and META_AD_ACCOUNT_ID).'],
         ],
       },
@@ -1660,6 +1660,45 @@ export const GROUPS = [
     title: 'WhatsApp, users & health',
     blurb: 'The remaining surfaces: WATI templates, user administration, and the liveness probe.',
     endpoints: [
+      {
+        method: 'POST',
+        path: '/api/bigin/sync',
+        auth: USER,
+        summary: 'The Sync Bigin button: bring in follow-ups, leads, deals and calls changed in Bigin, now.',
+        source: 'backend/routes/biginSync.js',
+        note:
+          'Answers 202 at once; poll GET /api/bigin/sync until `running` is false. `state` is "started", ' +
+          '"running" (joined a sync already out) or "fresh" (synced under a minute ago). One sync a minute ' +
+          'over all users and servers. Reads Bigin only.',
+        response: { success: true, state: 'started' },
+        errors: [
+          ['429', 'Bigin is limiting requests right now. Try again in 5 minutes.'],
+          ['503', 'Bigin is not connected on this server.'],
+        ],
+      },
+      {
+        method: 'POST',
+        path: '/api/bigin/sync/full',
+        auth: ADMIN,
+        summary: 'Full Bigin sync: read every deal, lead and follow-up and 30 days of calls, and fix what differs.',
+        source: 'backend/routes/biginSync.js',
+        note: 'Takes a few minutes; poll GET /api/bigin/sync. Once every 30 minutes over all servers, 5 after a failure.',
+        response: { success: true, state: 'started' },
+        errors: [
+          ['403', 'Admin access required'],
+          ['429', 'Full Bigin sync ran 10 minutes ago. Try again in 20 minutes, or use Sync Bigin for the latest changes.'],
+          ['503', 'Bigin is not connected on this server.'],
+        ],
+      },
+      {
+        method: 'GET',
+        path: '/api/bigin/sync',
+        auth: USER,
+        summary: 'Whether a Bigin sync is running, how the last one ended, and how old the data is.',
+        source: 'backend/routes/biginSync.js',
+        note: '`skipped` names the parts that failed although the rest was brought in.',
+        response: { success: true, running: false, error: null, skipped: [], lastSyncedAt: '2026-12-26T05:10:00.000Z', lastFullAt: null },
+      },
       {
         method: 'GET',
         path: '/api/wati/templates',

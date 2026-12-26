@@ -31,6 +31,9 @@ import ApiDocs from './components/ApiDocs';
 // own; pitches limited to the rep's own deals. The API reference documents
 // endpoints and serves no data.
 //
+// `noBigin` marks the few tabs that show nothing from Bigin, so they get no Sync Bigin
+// button.
+//
 // `legacy` is the tab's id from before modules existed (stored in fd_view), used
 // once to land a returning user on the same screen.
 export const MODULES = [
@@ -75,7 +78,7 @@ export const MODULES = [
     icon: 'marketing',
     tabs: [
       { id: 'campaigns', label: 'Campaigns', component: Marketing, adminOnly: true, legacy: 'marketing' },
-      { id: 'budget-spend', label: 'Budget & Spend', component: BudgetSpend, adminOnly: true },
+      { id: 'budget-spend', label: 'Budget & Spend', component: BudgetSpend, adminOnly: true, noBigin: true },
       { id: 'sources', label: 'Sources', component: Sources, adminOnly: true, legacy: 'sources' },
       { id: 'ad-performance', label: 'Ad Performance', component: AdPerformance, adminOnly: true },
       { id: 'vsl', label: 'VSL Tracking', component: VSLTracking, legacy: 'vsl' },
@@ -90,7 +93,7 @@ export const MODULES = [
       { id: 'scorecard', label: 'Scorecard', repLabel: 'My score', component: Scorecard, legacy: 'scorecard' },
       { id: 'lifecycle', label: 'Rep Lifecycle', component: RepLifecycle, adminOnly: true },
       { id: 'utm-report', label: 'UTM Report', component: UtmReport, adminOnly: true },
-      { id: 'ai-usage', label: 'AI Usage', component: ApiUsage, adminOnly: true, legacy: 'usage' },
+      { id: 'ai-usage', label: 'AI Usage', component: ApiUsage, adminOnly: true, legacy: 'usage', noBigin: true },
     ],
   },
   {
@@ -98,9 +101,9 @@ export const MODULES = [
     label: 'Setup',
     icon: 'setup',
     tabs: [
-      { id: 'users', label: 'Users', component: AdminUsers, adminOnly: true, legacy: 'users' },
+      { id: 'users', label: 'Users', component: AdminUsers, adminOnly: true, legacy: 'users', noBigin: true },
       { id: 'products', label: 'Products', component: Products, adminOnly: true, legacy: 'products' },
-      { id: 'api-docs', label: 'API Docs', component: ApiDocs, legacy: 'apidocs' },
+      { id: 'api-docs', label: 'API Docs', component: ApiDocs, legacy: 'apidocs', noBigin: true },
     ],
   },
 ];

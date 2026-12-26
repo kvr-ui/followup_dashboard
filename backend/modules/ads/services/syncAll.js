@@ -262,7 +262,7 @@ async function fullSyncPause(now = Date.now()) {
     waitMs,
     message:
       `Full sync ${did} ${mins ? minutes(mins) : 'less than a minute'} ago. ` +
-      `Try again in ${minutes(Math.ceil(waitMs / 60000))}, or use Sync for today's figures.`,
+      `Try again in ${minutes(Math.ceil(waitMs / 60000))}, or use Sync Meta for today's figures.`,
   };
 }
 

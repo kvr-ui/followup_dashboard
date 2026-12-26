@@ -347,6 +347,7 @@ module.exports = {
   addNote,
   sendWhatsapp,
   invalidateTaskCache,
+  reloadTaskCache: taskCache.reload,
   warmTaskCache,
   // The Leads list (modules/leads/services/leadList.js) groups these same rows
   // instead of paying for a second ~25s full Task read on Atlas M0.

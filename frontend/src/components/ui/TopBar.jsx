@@ -10,14 +10,24 @@ function initials(name) {
     .join('');
 }
 
-export default function TopBar({ user, onLogout, onHome, children }) {
+/** `biginData`: the page on screen shows records that come from Bigin. */
+export default function TopBar({ user, onLogout, onHome, biginData, children }) {
   return (
     <header className="top-bar">
       <button className="brand" onClick={onHome} title="Home">
         <img src="/logo.png" alt="FOCAS" />
       </button>
       <div className="top-bar-center">{children}</div>
-      {user.role === 'admin' && <SyncButton />}
+      <div className="sync-btns">
+        <SyncButton from="bigin" hidden={!biginData}>
+          <span className="sync-verb">Sync </span>Bigin
+        </SyncButton>
+        {user.role === 'admin' && (
+          <SyncButton from="meta">
+            <span className="sync-verb">Sync </span>Meta
+          </SyncButton>
+        )}
+      </div>
       <div className="user-box">
         <span className="avatar" aria-hidden="true">{initials(user.name)}</span>
         <span className="who-mini">
