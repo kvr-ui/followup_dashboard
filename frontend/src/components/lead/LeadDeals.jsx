@@ -67,8 +67,8 @@ export default function LeadDeals({ deals, onAdd, onEdit, writeBlocked }) {
                   </Field>
                 )}
               </div>
-              {/* The AI review + next-call plan, for an open deal marked Pitched. */}
-              {d.pitched && d.zohoId && d.outcome === 'open' && <PitchReview zohoId={d.zohoId} />}
+              {/* The AI review + next-call plan. Kept on screen after the deal closes, as history. */}
+              {d.pitched && d.zohoId && <PitchReview zohoId={d.zohoId} outcome={d.outcome} />}
             </div>
           );
         })}

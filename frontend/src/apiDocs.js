@@ -223,7 +223,7 @@ export const GROUPS = [
           ['pitchedFrom / pitchedTo', 'YYYY-MM-DD', 'Latest pitch date window, both inclusive; leads without a pitch date never match.'],
           ['course', 'string', 'One of `facets.courses[].name` (matches any of the lead\'s deals), or `__none`.'],
           ['pitchResult', 'string', 'AI pitch review result: `complete`, `partial`, `incomplete`, `unverified`, or `__none` (pitched, not reviewed yet). Counts in `facets.byPitchResult`.'],
-          ['temperature', 'string', 'AI lead temperature: `hot`, `warm`, `cold`, or `__none` (pitched, no temperature yet). Counts in `facets.byTemperature`. Each row carries `pitchReview: { result, temperature, score }` or null.'],
+          ['temperature', 'string', 'AI lead temperature: `hot`, `warm`, `cold`, or `__none` (pitched, no temperature). Only open deals have one; leads whose pitched deals are all closed are under `__won` / `__lost`. Counts in `facets.byTemperature`. Each row carries `pitchReview: { result, temperature, score, dealOpen }` or null.'],
           ['sort', 'string', 'lastActivity (default) | created | nextFollowUp | name'],
           ['page', 'number', 'Default 1.'],
           ['limit', 'number', 'Default 50, capped at 200.'],
@@ -349,7 +349,9 @@ export const GROUPS = [
           "`product` / `productLabel` name it, and `courseTrack` is the student's level. " +
           'Bigin is only read, never written. `pitchCompletion` (complete | partial | incomplete | unverified) ' +
           'and `scriptAdherence` (0-100) are computed by fixed rules from the stage coverage, not chosen by ' +
-          'the model. `review` is null until the first review. Reps: their own deals only.',
+          'the model. `review` is null until the first review. A closed deal keeps its last review, ' +
+          'with `leadTemperature` null. Once `hot`, an open deal stays hot: later reviews update the rest. ' +
+          '`review.history` holds the reviews it replaced, newest first (up to 20). Reps: their own deals only.',
         response: {
           success: true,
           enabled: true,
@@ -369,6 +371,7 @@ export const GROUPS = [
             nextCall: { objective: 'Daughter and father on one call; payment link sent during it', opener: '…', talkingPoints: [{ say: '…', why: '…' }], closeAsk: '…', fallbackOffer: '2 installments', callbackRule: '…', avoid: ['pass-rate figures'] },
             evidence: { callsConsidered: 7, transcribedCalls: 2, notesConsidered: 2 },
             reviewedAt: '2026-12-18T10:00:00.000Z',
+            history: [{ reviewedAt: '2026-12-16T10:00:00.000Z', leadTemperature: 'hot', pitchCompletion: 'partial', scriptAdherence: 61, summary: '…', nextCall: { objective: '…' } }],
             running: false,
           },
         },

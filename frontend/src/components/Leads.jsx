@@ -16,7 +16,7 @@ import { parseDueDate, startOfToday } from '../taskStats';
 import { statusClass } from '../utils';
 import { formatDateTime } from '../format';
 import { STAGE, STAGES } from '../labels';
-import { PitchResultTag, TemperatureTag } from './lead/PitchTags';
+import { ClosedTag, PitchResultTag, TemperatureTag } from './lead/PitchTags';
 import { PITCH_COMPLETION, LEAD_TEMPERATURE } from '../pitchReview';
 import '../styles/views/deals.css';
 
@@ -50,6 +50,7 @@ const EMPTY_FILTERS = {
 // The pitch rolled up from the lead's deals, in two short lines so every row keeps
 // the same height on any screen:
 //   Pitched  Partial  ▂▄▆ Warm        ← status + the AI review's result and temperature
+//                                       (closed deals: "Closed with / without sale" instead)
 //   21 Dec 2026 · FS - 11             ← latest pitch day · course(s)
 function Pitch({ row }) {
   if (!row.pitched && !row.courses?.length) return <span className="subtle">—</span>;
@@ -64,6 +65,7 @@ function Pitch({ row }) {
         {row.pitched ? <span className="badge status-not-started">Pitched</span> : <span className="subtle">Not pitched</span>}
         {review && <PitchResultTag value={review.result} mini />}
         {review && <TemperatureTag value={review.temperature} mini />}
+        {!review?.temperature && <ClosedTag outcome={row.pitchedDealState} />}
       </div>
       {details.length > 0 && (
         <div
@@ -300,15 +302,15 @@ export default function Leads({ isAdmin }) {
           Lead temperature
           <select value={filters.temperature} onChange={set('temperature')}>
             <option value="">All</option>
-            <optgroup label="AI review">
+            <optgroup label="Deal open">
               {Object.entries(LEAD_TEMPERATURE).map(([k, v]) => (
                 <option key={k} value={k}>
                   {v.label} ({facets?.byTemperature?.[k] ?? 0})
                 </option>
               ))}
+              <option value="__pending">Review on the way ({facets?.byTemperature?.__pending ?? 0})</option>
             </optgroup>
-            <optgroup label="Pitched, not reviewed">
-              <option value="__pending">Deal open, review on the way ({facets?.byTemperature?.__pending ?? 0})</option>
+            <optgroup label="Pitched, deal closed">
               <option value="__won">Closed with sale ({facets?.byTemperature?.__won ?? 0})</option>
               <option value="__lost">Closed without sale ({facets?.byTemperature?.__lost ?? 0})</option>
             </optgroup>

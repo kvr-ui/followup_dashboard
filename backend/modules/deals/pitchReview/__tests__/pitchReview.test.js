@@ -46,6 +46,52 @@ const evidence = require('../evidence');
 const stagesWith = (overrides = {}) =>
   P.STAGES.map((s) => ({ key: s.key, label: s.label, status: overrides[s.key] || 'done', evidence: null }));
 
+// ─── history ────────────────────────────────────────────────────────────────
+
+test('history: a replaced review is kept, a first review adds nothing', () => {
+  const { historyPush, present } = require('../service');
+  assert.deepEqual(historyPush({ status: 'pending', reviewedAt: null }), {});
+  const at = new Date('2026-12-22T13:07:41Z');
+  const push = historyPush({ reviewedAt: at, leadTemperature: 'hot', nextCall: { objective: 'x' }, inputsHash: 'h' }).$push.history;
+  assert.equal(push.$slice, -20);
+  assert.equal(push.$each[0].leadTemperature, 'hot');
+  assert.deepEqual(push.$each[0].nextCall, { objective: 'x' });
+  assert.equal('inputsHash' in push.$each[0], false);
+  const shown = present({ leadTemperature: 'warm', history: [{ leadTemperature: 'cold' }, push.$each[0]] });
+  assert.deepEqual(shown.history.map((h) => h.leadTemperature), ['hot', 'cold']);
+  assert.deepEqual(present({}).history, []);
+});
+
+test('temperature: Hot is never moved down; the new suggestions still come through', () => {
+  const { keepHot } = require('../service');
+  const next = (t) => ({ leadTemperature: t, temperatureReason: 'new', summary: 'new', nextCall: { objective: 'new' } });
+  const hot = { leadTemperature: 'hot', temperatureReason: 'ready to pay' };
+  for (const t of ['warm', 'cold', null]) {
+    const r = keepHot(hot, next(t));
+    assert.equal(r.leadTemperature, 'hot');
+    assert.equal(r.temperatureReason, 'ready to pay');
+    assert.equal(r.summary, 'new');
+    assert.deepEqual(r.nextCall, { objective: 'new' });
+  }
+  assert.equal(keepHot(hot, next('hot')).temperatureReason, 'new');
+  assert.equal(keepHot({ leadTemperature: 'warm' }, next('cold')).leadTemperature, 'cold');
+  assert.equal(keepHot({ leadTemperature: 'cold' }, next('hot')).leadTemperature, 'hot');
+  assert.equal(keepHot({ leadTemperature: null }, next('warm')).leadTemperature, 'warm');
+});
+
+test('temperature: a closed deal shows none, in the review or its history', () => {
+  const { present } = require('../service');
+  const review = { leadTemperature: 'hot', temperatureReason: 'x', summary: 's', nextCall: { objective: 'o' }, history: [{ leadTemperature: 'warm', temperatureReason: 'y', summary: 'h' }] };
+  const shown = present(review, { closed: true });
+  assert.equal(shown.leadTemperature, null);
+  assert.equal(shown.temperatureReason, null);
+  assert.equal(shown.history[0].leadTemperature, null);
+  assert.equal(shown.history[0].temperatureReason, null);
+  assert.equal(shown.summary, 's');
+  assert.deepEqual(shown.nextCall, { objective: 'o' });
+  assert.equal(present(review).leadTemperature, 'hot');
+});
+
 // ─── playbook ───────────────────────────────────────────────────────────────
 
 test('every product has a loaded, fingerprinted script', () => {

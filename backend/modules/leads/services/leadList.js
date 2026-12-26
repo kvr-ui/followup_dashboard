@@ -64,6 +64,13 @@ const unreviewedKey = (r) => {
   if (r.pitchReview) return '__unclear';
   return UNREVIEWED[r.pitchedDealState] || '__pending';
 };
+// The same buckets for the lead temperature, which only an OPEN deal has: a lead whose
+// pitched deals are all closed is under __won / __lost whether or not it was reviewed.
+const noTemperatureKey = (r) => {
+  if (!r.pitched) return null;
+  if (r.pitchedDealState === 'won' || r.pitchedDealState === 'lost') return UNREVIEWED[r.pitchedDealState];
+  return r.pitchReview && r.pitchReview.dealOpen ? '__unclear' : '__pending';
+};
 const MAX_LIMIT = 200;
 
 const SOURCE_LABELS = { web: 'Web form', meta: 'Meta form' };
@@ -232,29 +239,31 @@ function pitchOf(deals) {
 /**
  * The lead's AI pitch review, from its deals' reviews. A lead can have several deals:
  * an OPEN deal's review wins (it is the pitch still in play), then the newest.
- *   { result, temperature, score } or null when no deal of the lead has been reviewed.
+ *   { result, temperature, score, dealOpen } or null when no deal of the lead has been
+ *   reviewed. `temperature` is null when that deal is closed: it was sold or it was not.
  */
 function pitchReviewOf(deals, reviewsByDeal) {
   let best = null;
   for (const d of deals) {
     const r = d.zohoId && reviewsByDeal.get(String(d.zohoId));
     if (!r) continue;
-    const open = d.outcome === 'open';
+    const open = d.outcome !== 'won' && d.outcome !== 'lost';
     const at = r.reviewedAt ? new Date(r.reviewedAt).getTime() : 0;
     if (!best || (open && !best.open) || (open === best.open && at > best.at)) best = { r, open, at };
   }
   if (!best) return null;
   return {
     result: best.r.pitchCompletion || null,
-    temperature: best.r.leadTemperature || null,
+    temperature: (best.open && best.r.leadTemperature) || null,
     score: best.r.scriptAdherence ?? null,
+    dealOpen: best.open,
   };
 }
 
-/** Does a lead's verdict (or, with none, its unreviewed bucket) match the filter value? */
-function verdictMatches(r, verdict, want) {
+/** Does a lead's verdict (or, with none, its bucket `key`) match the filter value? */
+function verdictMatches(r, verdict, want, key) {
   if (want === '__none') return Boolean(r.pitched && !verdict);
-  if (UNREVIEWED_KEYS.includes(want)) return !verdict && unreviewedKey(r) === want;
+  if (UNREVIEWED_KEYS.includes(want)) return !verdict && key === want;
   return verdict === want;
 }
 
@@ -456,7 +465,7 @@ function selectRows(allRows, query, user) {
     if (pr && pr.result) byPitchResult[pr.result] += 1;
     else if (waiting) (byPitchResult[waiting] += 1), (byPitchResult.__none += 1);
     if (pr && pr.temperature) byTemperature[pr.temperature] += 1;
-    else if (waiting) (byTemperature[waiting] += 1), (byTemperature.__none += 1);
+    else if (r.pitched) (byTemperature[noTemperatureKey(r)] += 1), (byTemperature.__none += 1);
     if (r.unassigned) unassignedCount += 1;
   }
 
@@ -473,8 +482,8 @@ function selectRows(allRows, query, user) {
     if (pitchedTo && !(r.pitchedDate && r.pitchedDate <= pitchedTo)) return false;
     if (course === '__none' && r.courses && r.courses.length) return false;
     if (course && course !== '__none' && !(r.courses || []).includes(course)) return false;
-    if (pitchResult && !verdictMatches(r, r.pitchReview && r.pitchReview.result, pitchResult)) return false;
-    if (temperature && !verdictMatches(r, r.pitchReview && r.pitchReview.temperature, temperature)) return false;
+    if (pitchResult && !verdictMatches(r, r.pitchReview && r.pitchReview.result, pitchResult, unreviewedKey(r))) return false;
+    if (temperature && !verdictMatches(r, r.pitchReview && r.pitchReview.temperature, temperature, noTemperatureKey(r))) return false;
     if (from || to) {
       const at = r.createdAt ? new Date(r.createdAt).getTime() : null;
       if (at == null) return false;

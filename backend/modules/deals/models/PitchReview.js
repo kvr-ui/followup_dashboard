@@ -71,6 +71,10 @@ const pitchReviewSchema = new mongoose.Schema(
       _id: false,
     },
 
+    // Earlier reviews of this deal, oldest first (service.js, historyPush): a
+    // re-review replaces the fields above, so what it replaced is kept here.
+    history: { type: [mongoose.Schema.Types.Mixed], default: [] },
+
     inputsHash: { type: String, default: null },
     scriptVersion: { type: String, default: null },
     promptVersion: { type: String, default: null },

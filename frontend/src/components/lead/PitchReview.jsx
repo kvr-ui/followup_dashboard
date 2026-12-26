@@ -3,12 +3,15 @@ import { api } from '../../api';
 import { toast } from '../../toast';
 import { formatDateTime } from '../../format';
 import { PITCH_COMPLETION, LEAD_TEMPERATURE, STAGE_STATUS } from '../../pitchReview';
-import { PitchResultTag, TemperatureTag } from './PitchTags';
+import { ClosedTag, PitchResultTag, TemperatureTag } from './PitchTags';
 
 // The AI review of one pitched deal: how far the pitch got against the winning
 // script (the flag + score), what is putting the sale at risk, and the plan
 // for the next call. Read-only towards Bigin — the review lives in the dashboard.
-export default function PitchReview({ zohoId }) {
+// On a closed deal it stays as history: the last review before the deal closed.
+// It then shows how the deal closed in place of a lead temperature.
+export default function PitchReview({ zohoId, outcome }) {
+  const closed = outcome === 'won' || outcome === 'lost';
   const [state, setState] = useState({ loading: true, error: null, data: null });
   const [busy, setBusy] = useState(false);
 
@@ -50,7 +53,9 @@ export default function PitchReview({ zohoId }) {
   if (state.error) return <div className="pr-box subtle">Pitch review unavailable: {state.error}</div>;
 
   const { review, enabled } = state.data || {};
-  const refreshBtn = enabled && (
+  // A closed deal keeps its last review: re-checking it would judge a finished sale.
+  const reviewed = Boolean(review && review.reviewedAt);
+  const refreshBtn = enabled && !(closed && reviewed) && (
     <button className="link-btn" onClick={refresh} disabled={busy || running}>
       {busy || running ? 'Reviewing…' : review ? 'Re-check' : 'Review now'}
     </button>
@@ -64,7 +69,9 @@ export default function PitchReview({ zohoId }) {
           <span className="subtle">
             {review && review.status === 'failed'
               ? `Could not be produced yet: ${review.error}`
-              : enabled
+              : closed
+                ? 'This deal closed before it was reviewed. Closed deals are not reviewed automatically.'
+                : enabled
                 ? 'Not reviewed yet — it runs automatically after the pitch calls are transcribed.'
                 : 'Pitch reviews are turned off on this server.'}
           </span>
@@ -98,7 +105,11 @@ export default function PitchReview({ zohoId }) {
             </span>
           </span>
         )}
-        {temp && <TemperatureTag value={review.leadTemperature} reason={review.temperatureReason} />}
+        {closed ? (
+          <ClosedTag outcome={outcome} />
+        ) : (
+          temp && <TemperatureTag value={review.leadTemperature} reason={review.temperatureReason} />
+        )}
         {refreshBtn}
       </div>
 
@@ -114,60 +125,7 @@ export default function PitchReview({ zohoId }) {
         </div>
       )}
 
-      {next && (
-        <div className="pr-next">
-          <div className="pr-next-title">Next call plan</div>
-          {next.objective && (
-            <p className="pr-objective">
-              <b>Goal:</b> {next.objective}
-              {next.bestTime && <span className="subtle"> · Call: {next.bestTime}</span>}
-            </p>
-          )}
-          <ol className="pr-steps">
-            {next.opener && (
-              <li>
-                <span className="pr-step-label">Open</span> <q>{next.opener}</q>
-              </li>
-            )}
-            {(next.talkingPoints || []).map((t, i) => (
-              <li key={i}>
-                <span className="pr-step-label">Say</span> <q>{t.say}</q>
-                {t.why && <div className="pr-why">{t.why}</div>}
-              </li>
-            ))}
-            {next.closeAsk && (
-              <li>
-                <span className="pr-step-label">Close</span> <q>{next.closeAsk}</q>
-              </li>
-            )}
-            {next.fallbackOffer && (
-              <li>
-                <span className="pr-step-label">If they hesitate</span> {next.fallbackOffer}
-              </li>
-            )}
-            {next.callbackRule && (
-              <li>
-                <span className="pr-step-label">End the call</span> {next.callbackRule}
-              </li>
-            )}
-          </ol>
-          {(next.objectionPrep || []).length > 0 && (
-            <div className="pr-objections">
-              <div className="pr-sub">Be ready for</div>
-              {next.objectionPrep.map((o, i) => (
-                <div key={i} className="pr-obj">
-                  <b>“{o.ifLeadSays}”</b> → {o.reply}
-                </div>
-              ))}
-            </div>
-          )}
-          {(next.avoid || []).length > 0 && (
-            <div className="pr-avoid">
-              <span className="pr-sub">Don’t:</span> {next.avoid.join(' · ')}
-            </div>
-          )}
-        </div>
-      )}
+      {next && <CallPlan next={next} title={closed ? 'Last call plan before the deal closed' : 'Next call plan'} />}
 
       <details className="pr-details">
         <summary>How the pitch went, stage by stage</summary>
@@ -214,7 +172,95 @@ export default function PitchReview({ zohoId }) {
           {(review.complianceNotes || []).length > 0 && ` · compliance guard: ${review.complianceNotes.join('; ')}`}
         </div>
       </details>
+
+      <EarlierReviews history={review.history} />
     </div>
+  );
+}
+
+function CallPlan({ next, title }) {
+  return (
+    <div className="pr-next">
+      <div className="pr-next-title">{title}</div>
+      {next.objective && (
+        <p className="pr-objective">
+          <b>Goal:</b> {next.objective}
+          {next.bestTime && <span className="subtle"> · Call: {next.bestTime}</span>}
+        </p>
+      )}
+      <ol className="pr-steps">
+        {next.opener && (
+          <li>
+            <span className="pr-step-label">Open</span> <q>{next.opener}</q>
+          </li>
+        )}
+        {(next.talkingPoints || []).map((t, i) => (
+          <li key={i}>
+            <span className="pr-step-label">Say</span> <q>{t.say}</q>
+            {t.why && <div className="pr-why">{t.why}</div>}
+          </li>
+        ))}
+        {next.closeAsk && (
+          <li>
+            <span className="pr-step-label">Close</span> <q>{next.closeAsk}</q>
+          </li>
+        )}
+        {next.fallbackOffer && (
+          <li>
+            <span className="pr-step-label">If they hesitate</span> {next.fallbackOffer}
+          </li>
+        )}
+        {next.callbackRule && (
+          <li>
+            <span className="pr-step-label">End the call</span> {next.callbackRule}
+          </li>
+        )}
+      </ol>
+      {(next.objectionPrep || []).length > 0 && (
+        <div className="pr-objections">
+          <div className="pr-sub">Be ready for</div>
+          {next.objectionPrep.map((o, i) => (
+            <div key={i} className="pr-obj">
+              <b>“{o.ifLeadSays}”</b> → {o.reply}
+            </div>
+          ))}
+        </div>
+      )}
+      {(next.avoid || []).length > 0 && (
+        <div className="pr-avoid">
+          <span className="pr-sub">Don’t:</span> {next.avoid.join(' · ')}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// What earlier reviews of this deal said, newest first: a re-review after a new
+// call replaces the summary and call plan, and this keeps what they were.
+function EarlierReviews({ history }) {
+  if (!history || !history.length) return null;
+  return (
+    <details className="pr-details">
+      <summary>Earlier reviews ({history.length})</summary>
+      {history.map((h, i) => (
+        <div key={h.reviewedAt || i} className="pr-earlier">
+          <div className="pr-head">
+            <b>{h.reviewedAt ? formatDateTime(h.reviewedAt) : '—'}</b>
+            <PitchResultTag value={PITCH_COMPLETION[h.pitchCompletion] ? h.pitchCompletion : 'unverified'} />
+            {h.scriptAdherence != null && <span className="subtle">Script {h.scriptAdherence}/100</span>}
+            {LEAD_TEMPERATURE[h.leadTemperature] && (
+              <TemperatureTag value={h.leadTemperature} reason={h.temperatureReason} />
+            )}
+          </div>
+          {h.summary && <p className="pr-summary">{h.summary}</p>}
+          {h.temperatureReason && <p className="pr-why">Lead temperature: {h.temperatureReason}</p>}
+          {h.riskFlags && h.riskFlags.length > 0 && (
+            <p className="pr-why">Risks: {h.riskFlags.map((f) => f.label).join(' · ')}</p>
+          )}
+          {h.nextCall && <CallPlan next={h.nextCall} title="Call plan at that time" />}
+        </div>
+      ))}
+    </details>
   );
 }
 

@@ -20,6 +20,17 @@ export function PitchResultTag({ value, compact = false, mini = false }) {
   );
 }
 
+// A closed deal has no lead temperature: this stands in its place.
+const CLOSED = {
+  won: { label: 'Closed with sale', cls: 'status-won' },
+  lost: { label: 'Closed without sale', cls: 'status-lost' },
+};
+
+export function ClosedTag({ outcome }) {
+  const closed = CLOSED[outcome];
+  return closed ? <span className={`badge ${closed.cls}`}>{closed.label}</span> : null;
+}
+
 export function TemperatureTag({ value, reason, compact = false, mini = false }) {
   const temp = LEAD_TEMPERATURE[value];
   if (!temp) return null;

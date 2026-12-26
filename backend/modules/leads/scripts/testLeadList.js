@@ -378,6 +378,10 @@ check('stage filter and byStage facet', () => {
       deal('d8', '9100000006', 'won'), // pitched, closed with sale, never reviewed
       deal('d9', '9100000006', 'lost'), //   …a lost deal beside it: won still wins
       deal('d10', '9100000007', 'lost'), // pitched, closed without sale, never reviewed
+      deal('d11', '9100000008', 'open'), // open and Hot
+      deal('d12', '9100000009', 'won'), // won, its review said Hot: no temperature any more
+      deal('d13', '9100000010', 'lost'), // lost and reviewed…
+      deal('d14', '9100000010', 'open'), //   …with a new open deal still waiting for its review
     ],
     reviews: [
       review('d1', 'incomplete', 'warm', '2026-12-01'),
@@ -385,22 +389,28 @@ check('stage filter and byStage facet', () => {
       review('d5', 'partial', 'cold', '2026-12-01'),
       review('d6', 'complete', 'hot', '2026-12-10'),
       review('d7', 'unverified', null, '2026-12-10'),
+      review('d11', 'partial', 'hot', '2026-12-10'),
+      review('d12', 'partial', 'hot', '2026-12-10'),
+      review('d13', 'partial', 'warm', '2026-12-10'),
       review('d999', 'complete', 'hot', '2026-12-10'), // a review whose deal is gone
     ],
   });
   const row = (k) => byKey(rows, k);
 
   check('pitch review: an open deal\'s review beats a newer closed one', () => {
-    assert.deepStrictEqual(row('9100000001').pitchReview, { result: 'incomplete', temperature: 'warm', score: 50 });
+    assert.deepStrictEqual(row('9100000001').pitchReview, { result: 'incomplete', temperature: 'warm', score: 50, dealOpen: true });
   });
   check('pitch review: among closed deals the newest review wins', () => {
     assert.strictEqual(row('9100000004').pitchReview.result, 'complete');
-    assert.strictEqual(row('9100000004').pitchReview.temperature, 'hot');
+  });
+  check('temperature: only an open deal has one', () => {
+    assert.strictEqual(row('9100000008').pitchReview.temperature, 'hot');
+    for (const k of ['9100000004', '9100000009', '9100000010']) assert.strictEqual(row(k).pitchReview.temperature, null);
   });
   check('pitch review: none → null (pitched or not); an orphan review attaches nowhere', () => {
     assert.strictEqual(row('9100000002').pitchReview, null);
     assert.strictEqual(row('9100000003').pitchReview, null);
-    assert.strictEqual(rows.length, 7);
+    assert.strictEqual(rows.length, 10);
   });
   check('pitch review: older callers without reviews still work', () => {
     assert.strictEqual(byKey(ROWS, PK_ALL).pitchReview, null);
@@ -408,13 +418,13 @@ check('stage filter and byStage facet', () => {
   check('filter: pitch result and lead temperature', () => {
     assert.deepStrictEqual(keys(selectRows(rows, { pitchResult: 'incomplete' }, ADMIN)), ['9100000001']);
     assert.deepStrictEqual(keys(selectRows(rows, { pitchResult: 'complete' }, ADMIN)), ['9100000004']);
-    assert.deepStrictEqual(keys(selectRows(rows, { temperature: 'hot' }, ADMIN)), ['9100000004']);
+    assert.deepStrictEqual(keys(selectRows(rows, { temperature: 'hot' }, ADMIN)), ['9100000008']);
     assert.deepStrictEqual(keys(selectRows(rows, { temperature: 'warm' }, ADMIN)), ['9100000001']);
     assert.deepStrictEqual(keys(selectRows(rows, { pitchResult: 'incomplete', temperature: 'hot' }, ADMIN)), []);
   });
   check('filter: "__none" means pitched with no verdict (all buckets) — never unpitched leads', () => {
     assert.deepStrictEqual(keys(selectRows(rows, { pitchResult: '__none' }, ADMIN)).sort(), ['9100000002', '9100000006', '9100000007']);
-    assert.deepStrictEqual(keys(selectRows(rows, { temperature: '__none' }, ADMIN)).sort(), ['9100000002', '9100000005', '9100000006', '9100000007']);
+    assert.deepStrictEqual(keys(selectRows(rows, { temperature: '__none' }, ADMIN)).sort(), ['9100000002', '9100000004', '9100000005', '9100000006', '9100000007', '9100000009', '9100000010']);
   });
   check('filter: not-reviewed buckets split by deal — open (pending), won, lost', () => {
     assert.deepStrictEqual(keys(selectRows(rows, { pitchResult: '__pending' }, ADMIN)), ['9100000002']);
@@ -422,10 +432,11 @@ check('stage filter and byStage facet', () => {
     assert.deepStrictEqual(keys(selectRows(rows, { pitchResult: '__lost' }, ADMIN)), ['9100000007']);
     // A reviewed lead never falls in a bucket, even with its deal lost.
     assert.ok(!keys(selectRows(rows, { pitchResult: '__lost' }, ADMIN)).includes('9100000004'));
-    assert.deepStrictEqual(keys(selectRows(rows, { temperature: '__pending' }, ADMIN)), ['9100000002']);
+    assert.deepStrictEqual(keys(selectRows(rows, { temperature: '__pending' }, ADMIN)).sort(), ['9100000002', '9100000010']);
     // Reviewed, but no temperature could be set: its own bucket, not "on the way".
     assert.deepStrictEqual(keys(selectRows(rows, { temperature: '__unclear' }, ADMIN)), ['9100000005']);
-    assert.deepStrictEqual(keys(selectRows(rows, { temperature: '__won' }, ADMIN)), ['9100000006']);
+    assert.deepStrictEqual(keys(selectRows(rows, { temperature: '__won' }, ADMIN)).sort(), ['9100000006', '9100000009']);
+    assert.deepStrictEqual(keys(selectRows(rows, { temperature: '__lost' }, ADMIN)).sort(), ['9100000004', '9100000007']);
   });
   check('pitchedDealState: open beats won beats lost; null when not pitched', () => {
     assert.strictEqual(row('9100000001').pitchedDealState, 'open');
@@ -442,10 +453,10 @@ check('stage filter and byStage facet', () => {
   check('facets: counts per verdict, before filtering', () => {
     const f = selectRows(rows, { temperature: 'hot' }, ADMIN).facets;
     assert.deepStrictEqual(f.byPitchResult, {
-      complete: 1, partial: 0, incomplete: 1, unverified: 1, __pending: 1, __won: 1, __lost: 1, __unclear: 0, __none: 3,
+      complete: 1, partial: 3, incomplete: 1, unverified: 1, __pending: 1, __won: 1, __lost: 1, __unclear: 0, __none: 3,
     });
     assert.deepStrictEqual(f.byTemperature, {
-      hot: 1, warm: 1, cold: 0, __pending: 1, __won: 1, __lost: 1, __unclear: 1, __none: 4,
+      hot: 1, warm: 1, cold: 0, __pending: 2, __won: 2, __lost: 2, __unclear: 1, __none: 7,
     });
   });
 }

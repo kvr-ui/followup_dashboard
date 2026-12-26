@@ -81,6 +81,39 @@ async function claim(deal) {
 const release = (zohoId, set = {}, extra = {}) =>
   PitchReview.updateOne({ dealZohoId: zohoId }, { $set: { leaseAt: null, ...set }, ...extra });
 
+// What an earlier review keeps once a newer one replaces it.
+const HISTORY_FIELDS = [
+  'reviewedAt',
+  'status',
+  'pitchCompletion',
+  'scriptAdherence',
+  'leadTemperature',
+  'temperatureReason',
+  'summary',
+  'riskFlags',
+  'nextCall',
+];
+const HISTORY_MAX = 20;
+
+/** The update that files the review being replaced under `history`; {} for a first review. */
+function historyPush(held) {
+  if (!held || !held.reviewedAt) return {};
+  const entry = Object.fromEntries(HISTORY_FIELDS.map((k) => [k, held[k] ?? null]));
+  return { $push: { history: { $each: [entry], $slice: -HISTORY_MAX } } };
+}
+
+/**
+ * Once Hot, a lead stays Hot: a later review never moves it down, whatever the new
+ * calls say (business rule, Dec 2026). Everything else — summary, risks, the next-call
+ * plan — still comes from the new review. Closing the deal hides it (see present).
+ */
+function keepHot(held, review) {
+  if (!held || held.leadTemperature !== 'hot' || review.leadTemperature === 'hot') return review;
+  return { ...review, leadTemperature: 'hot', temperatureReason: held.temperatureReason || null };
+}
+
+const isClosed = (deal) => deal.outcome === 'won' || deal.outcome === 'lost';
+
 /** Who/what the review belongs to — refreshed on every write so filters stay right. */
 const identity = (deal) => ({
   contactId: deal.contactId || null,
@@ -173,7 +206,8 @@ async function reviewDeal(zohoId, { force = false, dryRun = false, meter, log = 
           checkedAt: now,
           reviewedAt: now,
           ...identity(deal),
-        }
+        },
+        historyPush(held)
       );
       return { ok: true, outcome: 'insufficient_evidence' };
     }
@@ -195,7 +229,7 @@ async function reviewDeal(zohoId, { force = false, dryRun = false, meter, log = 
 
     const doc = {
       status: 'ready',
-      ...r.review,
+      ...keepHot(held, r.review),
       evidence: ev.stats,
       inputsHash,
       scriptVersion,
@@ -209,7 +243,7 @@ async function reviewDeal(zohoId, { force = false, dryRun = false, meter, log = 
       reviewedAt: now,
       ...identity(deal),
     };
-    await release(deal.zohoId, doc);
+    await release(deal.zohoId, doc, historyPush(held));
     return { ok: true, outcome: 'reviewed', review: doc };
   } catch (err) {
     await release(deal.zohoId, { error: String(err.message).slice(0, 300) }).catch(() => {});
@@ -324,15 +358,23 @@ async function authorisedDeal(user, zohoId) {
   return { deal };
 }
 
-/** What the UI shows: the review minus bookkeeping, plus the vocabulary to label it. */
-function present(review) {
+/**
+ * What the UI shows: the review minus bookkeeping, plus the vocabulary to label it.
+ * A closed deal has no lead temperature, now or in its history: it was sold or it was not.
+ */
+function present(review, { closed = false } = {}) {
   if (!review) return null;
   const { leaseAt, inputsHash, __v, _id, ...rest } = review;
   const product = review.product ? P.productByKey(review.product) : null;
+  const flags = (codes) => (codes || []).map((code) => ({ code, ...(P.RISK_FLAGS[code] || { label: code }) }));
+  const noTemperature = closed ? { leadTemperature: null, temperatureReason: null } : {};
   return {
     ...rest,
+    ...noTemperature,
     productLabel: product ? product.label : null,
-    riskFlags: (review.riskFlags || []).map((code) => ({ code, ...(P.RISK_FLAGS[code] || { label: code }) })),
+    riskFlags: flags(review.riskFlags),
+    // Newest first, for reading.
+    history: (review.history || []).map((h) => ({ ...h, ...noTemperature, riskFlags: flags(h.riskFlags) })).reverse(),
     running: Boolean(leaseAt && Date.now() - new Date(leaseAt) < LEASE_MS),
   };
 }
@@ -343,7 +385,7 @@ async function getReview(user, zohoId) {
   const review = await PitchReview.findOne({ dealZohoId: deal.zohoId }).lean();
   return {
     status: 200,
-    body: { success: true, enabled: ENABLED(), pitched: deal.pitched === true, review: present(review) },
+    body: { success: true, enabled: ENABLED(), pitched: deal.pitched === true, review: present(review, { closed: isClosed(deal) }) },
   };
 }
 
@@ -365,7 +407,7 @@ async function refreshReview(user, zohoId) {
     return fail(r.providerFault ? 503 : 502, `The review could not be produced: ${r.error}`);
   }
   const review = await PitchReview.findOne({ dealZohoId: deal.zohoId }).lean();
-  return { status: 200, body: { success: true, outcome: r.outcome, review: present(review) } };
+  return { status: 200, body: { success: true, outcome: r.outcome, review: present(review, { closed: isClosed(deal) }) } };
 }
 
 /** { zohoId -> { pitchCompletion, scriptAdherence, leadTemperature } } for list views. */
@@ -385,6 +427,8 @@ module.exports = {
   getReview,
   refreshReview,
   completionByDeal,
+  historyPush,
+  keepHot,
   present,
   ENABLED,
 };

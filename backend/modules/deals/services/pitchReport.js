@@ -271,7 +271,9 @@ async function buildPitchReport(query, user) {
       const hit = flags.get(r.zohoId);
       r.pitchCompletion = hit ? hit.pitchCompletion : null;
       r.scriptAdherence = hit ? hit.scriptAdherence ?? null : null;
-      r.leadTemperature = hit ? hit.leadTemperature || null : null;
+      // A closed deal has no lead temperature.
+      const closed = r.outcome === 'won' || r.outcome === 'lost';
+      r.leadTemperature = hit && !closed ? hit.leadTemperature || null : null;
     }
   } catch (err) {
     console.warn('[pitch report] pitch review flags unavailable:', err.message);
