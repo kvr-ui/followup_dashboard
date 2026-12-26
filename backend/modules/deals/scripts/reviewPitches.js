@@ -40,7 +40,7 @@ function print(review) {
   console.log('\n  Stages');
   for (const s of review.stages || []) console.log(`    ${s.status.padEnd(15)} ${s.label}${s.evidence ? ` — ${s.evidence}` : ''}`);
   if ((review.riskFlags || []).length) {
-    console.log('\n  Risk flags');
+    console.log('\n  Rep mistakes (internal: they cap the pitch result)');
     for (const f of review.riskFlags) console.log(`    ! ${P.RISK_FLAGS[f] ? P.RISK_FLAGS[f].label : f}`);
   }
   if ((review.objections || []).length) {
@@ -59,6 +59,7 @@ function print(review) {
     line('fallback', n.fallbackOffer);
     line('callback', n.callbackRule);
     (n.avoid || []).forEach((a) => line('avoid', a));
+    (n.repTips || []).forEach((t) => line('rep tip', t));
   }
   if ((review.complianceNotes || []).length) console.log(`\n  compliance guard: ${review.complianceNotes.join('; ')}`);
   if (review.evidence) console.log(`\n  evidence: ${JSON.stringify(review.evidence)}`);

@@ -8,12 +8,14 @@ export const PITCH_COMPLETION = {
   unverified: { tone: 'pr-tone-slate', label: 'Pitch unverified', short: 'Unverified', cls: 'status-not-started', hint: 'Marked Pitched, but the calls and Bigin notes show no pitch.' },
 };
 
-// Shown as its own kind of tag (a pill with a 3-bar heat meter, blue-to-orange), so it
-// never reads as the pitch result next to it. `level` fills the meter.
+// How close the LEAD is to paying, closest first (`rank` numbers the filter). Shown as its
+// own kind of tag (a pill with a 4-bar heat meter), so it never reads as the pitch result
+// next to it. `level` fills the meter.
 export const LEAD_TEMPERATURE = {
-  hot: { label: 'Hot', level: 3, cls: 'pr-temp-hot', hint: 'Ready to pay — only logistics left.' },
-  warm: { label: 'Warm', level: 2, cls: 'pr-temp-warm', hint: 'Interested, with one blocker left.' },
-  cold: { label: 'Cold', level: 1, cls: 'pr-temp-cold', hint: 'Unconvinced, unreachable or drifting.' },
+  hot: { rank: 1, label: 'Hot', level: 4, cls: 'pr-temp-hot', hint: 'Agreed to pay — only the link, date or documents are left.' },
+  ready_to_close: { rank: 2, label: 'Ready to Close', level: 3, cls: 'pr-temp-ready', hint: 'Wants to join — one or two last things to settle before paying.' },
+  warm: { rank: 3, label: 'Warm', level: 2, cls: 'pr-temp-warm', hint: 'Interested, but has not said they want to join.' },
+  cold: { rank: 4, label: 'Cold', level: 1, cls: 'pr-temp-cold', hint: 'Not interested, not answering or putting it off.' },
 };
 
 export const STAGE_STATUS = {

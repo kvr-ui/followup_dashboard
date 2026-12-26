@@ -730,7 +730,7 @@
 }
 /* Header tags: a dark caption (PITCH / SCRIPT / LEAD) joined to a light value, so each
    says what it measures. Pitch and script are square; the lead temperature is a pill
-   with a heat meter and its own blue → amber → orange scale — never the pitch's red/green. */
+   with a heat meter and its own blue → amber → magenta → orange scale — never the pitch's red/green. */
 .pr-tag {
   --tag-fg: var(--slate);
   --tag-bg: var(--slate-soft);
@@ -783,6 +783,7 @@
   padding-right: 0.7rem;
 }
 .pr-temp-hot { --tag-fg: #c2410c; --tag-bg: #fff1e6; }
+.pr-temp-ready { --tag-fg: #a21caf; --tag-bg: #fbeffd; }
 .pr-temp-warm { --tag-fg: #b7791f; --tag-bg: #fef8e7; }
 .pr-temp-cold { --tag-fg: #1d5fbf; --tag-bg: #e8f0fc; }
 .pr-temp-meter {
@@ -796,9 +797,10 @@
   background: var(--tag-fg);
   opacity: 0.22;
 }
-.pr-temp-meter i:nth-child(1) { height: 6px; }
-.pr-temp-meter i:nth-child(2) { height: 9px; }
-.pr-temp-meter i:nth-child(3) { height: 12px; }
+.pr-temp-meter i:nth-child(1) { height: 4px; }
+.pr-temp-meter i:nth-child(2) { height: 7px; }
+.pr-temp-meter i:nth-child(3) { height: 10px; }
+.pr-temp-meter i:nth-child(4) { height: 13px; }
 .pr-temp-meter i.on {
   opacity: 1;
 }
@@ -811,15 +813,6 @@
 .pr-summary {
   margin: var(--space-2) 0 0;
   color: var(--ink);
-}
-.pr-risks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-  margin-top: var(--space-2);
-}
-.pr-risks .badge {
-  white-space: normal;
 }
 .pr-next {
   margin-top: var(--space-3);
@@ -866,6 +859,10 @@
 .pr-avoid {
   margin-top: var(--space-2);
   color: var(--red);
+}
+.pr-tips ul {
+  margin: 0.2rem 0 0;
+  padding-left: 1.1rem;
 }
 .pr-details {
   margin-top: var(--space-2);

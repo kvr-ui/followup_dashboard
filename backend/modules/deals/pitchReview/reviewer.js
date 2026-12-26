@@ -30,7 +30,8 @@ const PROVIDERS = {
       model,
       // Starter tier hard-caps output at 4096 tokens, hidden reasoning included.
       max_tokens: 4096,
-      temperature: 0.2,
+      // The same calls should give the same verdict, as for the grader.
+      temperature: 0,
       // Thinking off, as for the grader (see grader.js): with it on, sarvam-105b
       // spends the whole output cap deliberating and returns nothing.
       reasoning_effort: ['low', 'medium', 'high'].includes(process.env.PITCH_REVIEW_REASONING_EFFORT)
@@ -109,7 +110,30 @@ pitch_evidence = false ONLY if nothing in the calls or notes shows the course wa
 
 risk_flags — include a code ONLY when the calls show it happening: ${P.RISK_CODES.join(', ')}.
 
-lead_temperature: hot (ready to pay, only logistics left) | warm (interested, one blocker) | cold (unconvinced / unreachable / drifting).
+lead_temperature — judge ONLY THE LEAD (or whoever decides for them): how close they are to paying, from their own words and actions.
+First fill lead_readiness with facts, then choose the temperature that follows from them:
+  agreed_to_pay    true if they said they WILL pay or confirmed the payment ("I will pay tomorrow", "single payment", "send the link").
+                   Still true if the link was not sent yet. Asking what the fee is, or about installments, is not agreeing.
+  wants_to_join    true if they said they want to join, are eager to join, or agreed a batch or start month — ALSO when they first
+                   need a parent's or husband's OK, a demo, a visit or to recover from an illness. Only interested or asking: false.
+  still_to_settle  what THEY need before paying (a person's OK, the fee, a demo, a visit, a date) — max 4, [] if nothing.
+                   The payment link itself is not something to settle.
+  comparing        true ONLY if they are choosing between FOCAS and ANOTHER institute or course (CMA, ACCA), or bargaining over the price
+  waiting_months   true if they put the decision or joining off by 2 months or more, or to "next year", with no agreed batch
+  hot             agreed_to_pay, and only logistics are left (the link, payment day, installments, documents, batch start)
+  ready_to_close  wants_to_join, with one or two last things to settle. Needing a parent's or husband's OK, a demo or a visit
+                  does NOT make it warm when they want to join.
+  warm            interested and asking questions, but no wish to join yet, or still comparing
+  cold            not interested, chose elsewhere, not answering, or waiting_months
+The rep's performance NEVER changes the temperature. No payment link sent, no callback fixed, a skipped script stage or a wrong
+answer is about the rep, not the lead. A lead who agreed to pay is hot even if the rep never sent the link.
+Politeness is not a wish to join: "ok, send the details", "I will ask at home and tell you" alone is warm.
+When calls disagree, the lead's latest clear words count.
+temperature_reason: what the LEAD said or did. Never mention the rep, the script or a missing link in it.
+
+rep_tips: advice for the rep from mistakes that REALLY happened in these calls, specific to this lead, most useful first.
+"Send the payment link during the call" is a tip ONLY if this lead agreed to pay and did not get it. No mistakes: [].
+This is the ONLY place, besides the stages, for the rep's mistakes: keep them out of summary and temperature_reason.
 
 THE NEXT-CALL PLAN — the most important part. It must:
   - continue from what THIS lead said (their attempt/class, marks, work, who decides, their exact doubt). Generic advice is worthless.
@@ -127,9 +151,10 @@ OUTPUT — start with '{' and output ONLY this JSON (no markdown fence). Keep st
   "stages": {"discovery": {"status": "done|partial|missed|not_applicable", "evidence": "..."}, "...": "one entry for EVERY stage listed above"},
   "objections": [{"objection": "...", "status": "resolved|partial|unresolved", "script_reply": "the script's reply to use"}],
   "risk_flags": ["code", "..."],
-  "lead_temperature": "hot|warm|cold",
-  "temperature_reason": "...",
-  "summary": "2 sentences: where this deal stands and what is blocking the sale",
+  "lead_readiness": {"agreed_to_pay": false, "wants_to_join": false, "still_to_settle": ["..."], "comparing": false, "waiting_months": false},
+  "temperature_reason": "what the lead said or did, ≤ 25 words",
+  "lead_temperature": "hot|ready_to_close|warm|cold",
+  "summary": "2 sentences: where the lead stands and what they still need before paying",
   "next_call": {
     "objective": "one sentence: what must be true at the end of the next call",
     "best_time": "when to call, from what the lead said (or null)",
@@ -139,10 +164,11 @@ OUTPUT — start with '{' and output ONLY this JSON (no markdown fence). Keep st
     "close_ask": "the exact closing line",
     "fallback_offer": "the smaller option if they still hesitate",
     "callback_rule": "how to end the call if no decision (fixed day+time, who must be present)",
-    "avoid": ["...", "..."]
+    "avoid": ["...", "..."],
+    "rep_tips": ["...", "..."]
   }
 }
-At most 4 talking_points, 3 objection_prep, 3 avoid. Unknown lead_profile fields: null.`;
+At most 4 talking_points, 3 objection_prep, 3 avoid, 3 rep_tips. Unknown lead_profile fields: null.`;
 }
 
 function userPrompt({ deal, evidenceText }) {
@@ -253,6 +279,8 @@ const clip = (v, n) => {
   return s.length > n ? `${s.slice(0, n - 1)}…` : s;
 };
 const pick = (v, allowed, def = null) => (allowed.includes(v) ? v : def);
+// "Ready to Close" / "ready-to-close" / "HOT" -> the stored key.
+const temperatureKey = (v) => (typeof v === 'string' ? v.trim().toLowerCase().replace(/[\s-]+/g, '_') : null);
 const list = (v, n) => (Array.isArray(v) ? v.slice(0, n) : []);
 
 // The script's "Do NOT say" list, as patterns. A fee figure is rewritten to the
@@ -330,6 +358,48 @@ function deriveCompletion({ pitchEvidence, stages, score, riskFlags, product = P
   return 'partial';
 }
 
+/**
+ * The stored temperature: the model's choice, checked against the facts it gave.
+ * Hot is never moved down once stored (service.js), so it must rest on an agreement
+ * to pay; Ready to Close must rest on a wish to join, and a wish to join is never just Warm.
+ * Without the facts, the choice stands.
+ */
+function deriveTemperature(parsed) {
+  const chosen = pick(temperatureKey(parsed.lead_temperature), P.LEAD_TEMPERATURE, null);
+  const f = parsed.lead_readiness;
+  if (!f || typeof f !== 'object' || Array.isArray(f) || typeof f.wants_to_join !== 'boolean') return chosen;
+  const wants = f.wants_to_join && f.comparing !== true && f.waiting_months !== true;
+  // The model left the temperature out but gave the facts: they decide.
+  if (!chosen) return f.agreed_to_pay === true ? 'hot' : wants ? 'ready_to_close' : f.waiting_months === true ? 'cold' : 'warm';
+  if (chosen === 'hot' && f.agreed_to_pay !== true) return wants ? 'ready_to_close' : 'warm';
+  if (chosen === 'ready_to_close' && !wants) return 'warm';
+  if (chosen === 'warm' && wants) return 'ready_to_close';
+  return chosen;
+}
+
+// Text about the lead must not blame the rep: that belongs in the rep tips.
+const ABOUT_REP = /\b(rep|reps|salesperson|sales\s?rep(resentative)?)\b/i;
+/** Drop the clauses, then the sentences, that talk about the rep; keep the text if nothing else is left. */
+function leadOnly(text) {
+  if (!text || !ABOUT_REP.test(text)) return text;
+  const kept = text
+    .split(/(?<=[.!?])\s+/)
+    .map((sentence) => {
+      if (!ABOUT_REP.test(sentence)) return sentence;
+      const parts = sentence.split(/(?:,\s*|;\s*|\s+)(?=(?:but|and|because|as|since|while|although|though)\b)/i);
+      const lead = [];
+      for (const p of parts) {
+        if (ABOUT_REP.test(p)) break;
+        lead.push(p);
+      }
+      const out = lead.join(' ').replace(/[\s,;]+$/, '');
+      return out.length >= 20 ? `${out.replace(/[.!?]$/, '')}.` : '';
+    })
+    .filter(Boolean)
+    .join(' ');
+  return kept || text;
+}
+
 /** Model output -> the stored review, with the flag and score computed here. */
 function normalise(parsed, { product = P.productFor(null) } = {}) {
   const notes = [];
@@ -356,6 +426,9 @@ function normalise(parsed, { product = P.productFor(null) } = {}) {
     }))
     .filter((o) => o.objection);
 
+  // "Send the payment link" is advice only for a lead who agreed to pay: the script
+  // stresses it so much that the model otherwise repeats it for everyone.
+  const agreedToPay = !parsed.lead_readiness || parsed.lead_readiness.agreed_to_pay === true;
   const nc = parsed.next_call || {};
   const nextCall = {
     objective: guard(nc.objective, notes, 'objective', product),
@@ -371,14 +444,19 @@ function normalise(parsed, { product = P.productFor(null) } = {}) {
     fallbackOffer: guard(nc.fallback_offer, notes, 'fallback offer', product),
     callbackRule: guard(nc.callback_rule, notes, 'callback rule', product),
     avoid: list(nc.avoid, 3).map((a) => clip(a, 160)).filter(Boolean),
+    repTips: list(nc.rep_tips, 6)
+      .filter((t) => agreedToPay || !/payment\s*link/i.test(String(t)))
+      .slice(0, 3)
+      .map((t) => (typeof t === 'string' ? guard(t, notes, 'rep tip', product) : null))
+      .filter(Boolean),
   };
 
   return {
     pitchCompletion: deriveCompletion({ pitchEvidence, stages, score, riskFlags, product }),
     scriptAdherence: score,
-    leadTemperature: pick(parsed.lead_temperature, P.LEAD_TEMPERATURE, null),
-    temperatureReason: clip(parsed.temperature_reason, 200),
-    summary: clip(parsed.summary, 400),
+    leadTemperature: deriveTemperature(parsed),
+    temperatureReason: leadOnly(clip(parsed.temperature_reason, 200)),
+    summary: leadOnly(clip(parsed.summary, 400)),
     leadProfile,
     stages,
     objections,
@@ -396,7 +474,11 @@ async function review({ deal, evidenceText, meter }) {
   if (!isConfigured()) return { ok: false, error: `${PROVIDER_NAME} API key not set`, providerFault: true };
   const track = P.courseTrack(deal.courseCategory);
   const product = P.productFor(deal.courseCategory);
-  const r = await callModel({ system: systemPrompt(track, product), user: userPrompt({ deal, evidenceText }), meter });
+  const ask = { system: systemPrompt(track, product), user: userPrompt({ deal, evidenceText }), meter };
+  let r = await callModel(ask);
+  // Now and then the model breaks its JSON; asked again, it nearly always answers. Once
+  // only, and never on a provider fault (outage, rate limit): the worker backs off on those.
+  if (!r.parsed && !r.providerFault) r = await callModel(ask);
   if (!r.parsed) return { ok: false, error: r.error, providerFault: r.providerFault };
   return { ok: true, review: normalise(r.parsed, { product }), usage: r.usage, track, product: product.key };
 }
@@ -410,6 +492,8 @@ module.exports = {
   normalise,
   scoreStages,
   deriveCompletion,
+  deriveTemperature,
+  leadOnly,
   guard,
   MODEL,
   PROVIDER_NAME,

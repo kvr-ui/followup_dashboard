@@ -50,7 +50,7 @@ const STATES = ['won', 'lost', 'pipeline', 'followup', 'none'];
 const SORTS = ['lastActivity', 'created', 'nextFollowUp', 'name'];
 // The AI pitch review's two verdicts (deals/pitchReview/playbook.js), filterable here.
 const PITCH_RESULTS = ['complete', 'partial', 'incomplete', 'unverified'];
-const TEMPERATURES = ['hot', 'warm', 'cold'];
+const { LEAD_TEMPERATURE: TEMPERATURES } = require('../../deals/pitchReview/playbook');
 // A pitched lead with no verdict yet, by where its deal stands:
 //   __pending  a pitched deal is still open: the AI review is on the way
 //   __won      every pitched deal is closed and one was won (closed deals are not auto-reviewed)
@@ -254,7 +254,7 @@ function pitchReviewOf(deals, reviewsByDeal) {
   if (!best) return null;
   return {
     result: best.r.pitchCompletion || null,
-    temperature: (best.open && best.r.leadTemperature) || null,
+    temperature: best.open && TEMPERATURES.includes(best.r.leadTemperature) ? best.r.leadTemperature : null,
     score: best.r.scriptAdherence ?? null,
     dealOpen: best.open,
   };

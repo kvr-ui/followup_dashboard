@@ -66,7 +66,7 @@ test('temperature: Hot is never moved down; the new suggestions still come throu
   const { keepHot } = require('../service');
   const next = (t) => ({ leadTemperature: t, temperatureReason: 'new', summary: 'new', nextCall: { objective: 'new' } });
   const hot = { leadTemperature: 'hot', temperatureReason: 'ready to pay' };
-  for (const t of ['warm', 'cold', null]) {
+  for (const t of ['ready_to_close', 'warm', 'cold', null]) {
     const r = keepHot(hot, next(t));
     assert.equal(r.leadTemperature, 'hot');
     assert.equal(r.temperatureReason, 'ready to pay');
@@ -75,6 +75,8 @@ test('temperature: Hot is never moved down; the new suggestions still come throu
   }
   assert.equal(keepHot(hot, next('hot')).temperatureReason, 'new');
   assert.equal(keepHot({ leadTemperature: 'warm' }, next('cold')).leadTemperature, 'cold');
+  assert.equal(keepHot({ leadTemperature: 'ready_to_close' }, next('warm')).leadTemperature, 'warm', 'only Hot is kept');
+  assert.equal(keepHot({ leadTemperature: 'ready_to_close' }, next('hot')).leadTemperature, 'hot');
   assert.equal(keepHot({ leadTemperature: 'cold' }, next('hot')).leadTemperature, 'hot');
   assert.equal(keepHot({ leadTemperature: null }, next('warm')).leadTemperature, 'warm');
 });
@@ -101,7 +103,7 @@ test('temperature: a closed deal has none now, but keeps what it was in its hist
   assert.equal(shown.history[0].leadTemperature, 'warm');
   assert.deepEqual(shown.temperatureTrail.map((s) => s.temperature), ['warm', 'hot']);
   assert.equal(shown.summary, 's');
-  assert.deepEqual(shown.nextCall, { objective: 'o' });
+  assert.equal(shown.nextCall.objective, 'o');
   assert.equal(present(review).leadTemperature, 'hot');
 });
 
@@ -348,6 +350,90 @@ test("prompt carries the product's whole script, its guidance and the level rule
   assert.doesNotMatch(f2f, /SCHOOL FOUNDATION/, 'F2F Foundation is not a school lead');
 });
 
+test('prompt: the temperature is judged from the lead alone, never from rep mistakes', () => {
+  for (const course of ['Intermediate - Regular', 'FS - 11', 'F2F - Foundation', null]) {
+    const s = reviewer.systemPrompt(P.courseTrack(course), P.productFor(course));
+    assert.match(s, /judge ONLY THE LEAD/);
+    assert.match(s, /rep's performance NEVER changes the temperature/);
+    assert.match(s, /hot even if the rep never sent the link/);
+    assert.ok(s.includes(`"lead_temperature": "${P.LEAD_TEMPERATURE.join('|')}"`), 'the output offers every stored value');
+    assert.match(s, /"rep_tips"/);
+  }
+});
+
+test('normalise: every temperature is accepted however it is spelled; anything else is unset', () => {
+  const t = (lead_temperature) => reviewer.normalise({ ...MODEL_OUT, lead_temperature }, { product: LIVE }).leadTemperature;
+  for (const v of ['ready_to_close', 'Ready to Close', 'ready-to-close', ' READY_TO_CLOSE ']) assert.equal(t(v), 'ready_to_close');
+  assert.equal(t('HOT'), 'hot');
+  for (const v of ['boiling', 'ready', '', null, undefined, 3, ['hot'], {}]) assert.equal(t(v), null);
+});
+
+test('temperature: checked against the facts the model gave', () => {
+  const t = (lead_temperature, f) => reviewer.deriveTemperature({ lead_temperature, lead_readiness: f && { agreed_to_pay: false, wants_to_join: false, comparing: false, waiting_months: false, ...f } });
+  const wants = { wants_to_join: true };
+  // Hot only on an agreement to pay: it can never be taken back.
+  assert.equal(t('hot', { ...wants, agreed_to_pay: true }), 'hot');
+  assert.equal(t('hot', wants), 'ready_to_close');
+  assert.equal(t('hot', {}), 'warm');
+  assert.equal(t('hot', { ...wants, agreed_to_pay: 'true' }), 'ready_to_close', 'a string is not an agreement');
+  // Ready to Close is a wish to join, not shopping around or putting it off.
+  assert.equal(t('ready_to_close', wants), 'ready_to_close');
+  assert.equal(t('warm', wants), 'ready_to_close');
+  assert.equal(t('ready_to_close', {}), 'warm');
+  assert.equal(t('ready_to_close', { ...wants, comparing: true }), 'warm');
+  assert.equal(t('ready_to_close', { ...wants, waiting_months: true }), 'warm');
+  assert.equal(t('warm', { ...wants, comparing: true }), 'warm');
+  // Nothing lifts a cold lead.
+  assert.equal(t('cold', wants), 'cold');
+  // Left out by the model: the facts decide.
+  assert.equal(t(undefined, { ...wants, agreed_to_pay: true }), 'hot');
+  assert.equal(t(null, wants), 'ready_to_close');
+  assert.equal(t('boiling', { waiting_months: true }), 'cold');
+  assert.equal(t('', {}), 'warm');
+  // No usable facts: the choice stands, and nothing is invented.
+  for (const f of [undefined, null, [], 'x', {}]) {
+    assert.equal(reviewer.deriveTemperature({ lead_temperature: 'hot', lead_readiness: f }), 'hot');
+    assert.equal(reviewer.deriveTemperature({ lead_readiness: f }), null);
+  }
+});
+
+test('lead text: clauses blaming the rep are dropped, the lead part stays', () => {
+  const f = reviewer.leadOnly;
+  assert.equal(f('Father will pay tomorrow, but the rep did not send the payment link.'), 'Father will pay tomorrow.');
+  assert.equal(f('Father is ready to pay. The rep skipped the fees.'), 'Father is ready to pay.');
+  assert.equal(f('Lead agreed to the January batch, but needs her husband\'s OK.'), "Lead agreed to the January batch, but needs her husband's OK.");
+  assert.equal(f('The rep skipped everything.'), 'The rep skipped everything.', 'never left empty');
+  assert.equal(f('Wants a progress report every month.'), 'Wants a progress report every month.');
+  assert.equal(f(null), null);
+  assert.equal(f(''), '');
+});
+
+test('rep tips: "send the payment link" only for a lead who agreed to pay', () => {
+  const tips = (agreed_to_pay) => reviewer.normalise({ ...MODEL_OUT, lead_readiness: { agreed_to_pay, wants_to_join: true }, next_call: { ...MODEL_OUT.next_call, rep_tips: ['Send the payment link during the call', 'Fix a callback'] } }, { product: LIVE }).nextCall.repTips;
+  assert.deepEqual(tips(true), ['Send the payment link during the call', 'Fix a callback']);
+  assert.deepEqual(tips(false), ['Fix a callback']);
+});
+
+test('rep tips: at most three, guarded like every line; bad shapes dropped', () => {
+  const tips = (rep_tips) => reviewer.normalise({ ...MODEL_OUT, next_call: { ...MODEL_OUT.next_call, rep_tips } }, { product: LIVE }).nextCall.repTips;
+  assert.deepEqual(tips(['a tip', 'b tip', 'c tip', 'd tip']), ['a tip', 'b tip', 'c tip']);
+  assert.deepEqual(tips(['Mention the 95% pass rate', null, { x: 1 }]), []);
+  assert.deepEqual(tips(['Say the fee is ₹45,000 early']), ["Say the fee is today's confirmed fee early"]);
+  for (const v of [undefined, null, 'text', {}]) assert.deepEqual(tips(v), []);
+});
+
+test('present: risk flags never leave the server; older reviews get advice for theirs', () => {
+  const { present } = require('../service');
+  for (const [code, f] of Object.entries(P.RISK_FLAGS)) assert.ok(f.tip, `${code} has a tip`);
+  const old = { riskFlags: ['payment_link_not_sent', 'gone_flag'], nextCall: { objective: 'x' } };
+  const shown = present({ ...old, history: [old, { riskFlags: null, nextCall: null }] });
+  assert.doesNotMatch(JSON.stringify(shown), /riskFlags|payment_link_not_sent|gone_flag|blocking/);
+  assert.deepEqual(shown.nextCall.repTips, [P.RISK_FLAGS.payment_link_not_sent.tip]);
+  assert.deepEqual(shown.history[1].nextCall.repTips, [P.RISK_FLAGS.payment_link_not_sent.tip]);
+  assert.equal(shown.history[0].nextCall, null);
+  assert.deepEqual(present({ ...old, nextCall: { repTips: ['own tip'] } }).nextCall.repTips, ['own tip']);
+});
+
 test('score: per-product weights are used', () => {
   const custom = { ...LIVE, stages: LIVE.stages.map((s) => ({ ...s, weight: s.key === 'discovery' ? 50 : s.key === 'close' ? 20 : 5 })) };
   const stages = stagesWith({ discovery: 'missed' });
@@ -459,6 +545,28 @@ test('review: one request, thinking off, normalised result', async () => {
   assert.equal(r.review.stages.find((s) => s.key === 'diagnosis').status, 'not_applicable');
   assert.equal(r.product, 'foundation_school');
   assert.ok(['complete', 'partial', 'incomplete', 'unverified'].includes(r.review.pitchCompletion));
+});
+
+test('review: broken JSON is asked once more; a provider fault is not', async () => {
+  const answers = (list) => {
+    let n = 0;
+    global.fetch = async () => {
+      const [status, content] = list[Math.min(n, list.length - 1)];
+      n += 1;
+      return { ok: status < 400, status, json: async () => (status < 400 ? { choices: [{ message: { content } }], usage: {} } : { error: { message: 'rate limit' } }) };
+    };
+    return () => n;
+  };
+  const go = () => reviewer.review({ deal: {}, evidenceText: 'log', meter: () => {} });
+  let calls = answers([[200, '{"broken'], [200, JSON.stringify(MODEL_OUT)]]);
+  assert.equal((await go()).ok, true);
+  assert.equal(calls(), 2);
+  calls = answers([[200, 'nonsense']]);
+  assert.equal((await go()).ok, false);
+  assert.equal(calls(), 2, 'never more than twice');
+  calls = answers([[429, '']]);
+  assert.equal((await go()).providerFault, true);
+  assert.equal(calls(), 1);
 });
 
 test('review: a rate limit is a provider fault; garbage is not', async () => {

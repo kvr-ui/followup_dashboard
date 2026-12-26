@@ -304,8 +304,8 @@ export default function Leads({ isAdmin }) {
             <option value="">All</option>
             <optgroup label="Deal open">
               {Object.entries(LEAD_TEMPERATURE).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v.label} ({facets?.byTemperature?.[k] ?? 0})
+                <option key={k} value={k} title={v.hint}>
+                  {v.rank}. {v.label} ({facets?.byTemperature?.[k] ?? 0})
                 </option>
               ))}
               <option value="__pending">Review on the way ({facets?.byTemperature?.__pending ?? 0})</option>

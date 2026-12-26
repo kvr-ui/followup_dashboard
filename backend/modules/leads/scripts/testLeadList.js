@@ -381,6 +381,8 @@ check('stage filter and byStage facet', () => {
       deal('d11', '9100000008', 'open'), // open and Hot
       deal('d12', '9100000009', 'won'), // won, its review said Hot: no temperature any more
       deal('d13', '9100000010', 'lost'), // lost and reviewed…
+      deal('d15', '9100000011', 'open'), // open, ready to close
+      deal('d16', '9100000012', 'open'), // a value this version does not know
       deal('d14', '9100000010', 'open'), //   …with a new open deal still waiting for its review
     ],
     reviews: [
@@ -392,6 +394,8 @@ check('stage filter and byStage facet', () => {
       review('d11', 'partial', 'hot', '2026-12-10'),
       review('d12', 'partial', 'hot', '2026-12-10'),
       review('d13', 'partial', 'warm', '2026-12-10'),
+      review('d15', 'partial', 'ready_to_close', '2026-12-10'),
+      review('d16', 'partial', 'boiling', '2026-12-10'),
       review('d999', 'complete', 'hot', '2026-12-10'), // a review whose deal is gone
     ],
   });
@@ -410,7 +414,7 @@ check('stage filter and byStage facet', () => {
   check('pitch review: none → null (pitched or not); an orphan review attaches nowhere', () => {
     assert.strictEqual(row('9100000002').pitchReview, null);
     assert.strictEqual(row('9100000003').pitchReview, null);
-    assert.strictEqual(rows.length, 10);
+    assert.strictEqual(rows.length, 12);
   });
   check('pitch review: older callers without reviews still work', () => {
     assert.strictEqual(byKey(ROWS, PK_ALL).pitchReview, null);
@@ -420,11 +424,12 @@ check('stage filter and byStage facet', () => {
     assert.deepStrictEqual(keys(selectRows(rows, { pitchResult: 'complete' }, ADMIN)), ['9100000004']);
     assert.deepStrictEqual(keys(selectRows(rows, { temperature: 'hot' }, ADMIN)), ['9100000008']);
     assert.deepStrictEqual(keys(selectRows(rows, { temperature: 'warm' }, ADMIN)), ['9100000001']);
+    assert.deepStrictEqual(keys(selectRows(rows, { temperature: 'ready_to_close' }, ADMIN)), ['9100000011']);
     assert.deepStrictEqual(keys(selectRows(rows, { pitchResult: 'incomplete', temperature: 'hot' }, ADMIN)), []);
   });
   check('filter: "__none" means pitched with no verdict (all buckets) — never unpitched leads', () => {
     assert.deepStrictEqual(keys(selectRows(rows, { pitchResult: '__none' }, ADMIN)).sort(), ['9100000002', '9100000006', '9100000007']);
-    assert.deepStrictEqual(keys(selectRows(rows, { temperature: '__none' }, ADMIN)).sort(), ['9100000002', '9100000004', '9100000005', '9100000006', '9100000007', '9100000009', '9100000010']);
+    assert.deepStrictEqual(keys(selectRows(rows, { temperature: '__none' }, ADMIN)).sort(), ['9100000002', '9100000004', '9100000005', '9100000006', '9100000007', '9100000009', '9100000010', '9100000012']);
   });
   check('filter: not-reviewed buckets split by deal — open (pending), won, lost', () => {
     assert.deepStrictEqual(keys(selectRows(rows, { pitchResult: '__pending' }, ADMIN)), ['9100000002']);
@@ -434,7 +439,7 @@ check('stage filter and byStage facet', () => {
     assert.ok(!keys(selectRows(rows, { pitchResult: '__lost' }, ADMIN)).includes('9100000004'));
     assert.deepStrictEqual(keys(selectRows(rows, { temperature: '__pending' }, ADMIN)).sort(), ['9100000002', '9100000010']);
     // Reviewed, but no temperature could be set: its own bucket, not "on the way".
-    assert.deepStrictEqual(keys(selectRows(rows, { temperature: '__unclear' }, ADMIN)), ['9100000005']);
+    assert.deepStrictEqual(keys(selectRows(rows, { temperature: '__unclear' }, ADMIN)).sort(), ['9100000005', '9100000012']);
     assert.deepStrictEqual(keys(selectRows(rows, { temperature: '__won' }, ADMIN)).sort(), ['9100000006', '9100000009']);
     assert.deepStrictEqual(keys(selectRows(rows, { temperature: '__lost' }, ADMIN)).sort(), ['9100000004', '9100000007']);
   });
@@ -453,10 +458,10 @@ check('stage filter and byStage facet', () => {
   check('facets: counts per verdict, before filtering', () => {
     const f = selectRows(rows, { temperature: 'hot' }, ADMIN).facets;
     assert.deepStrictEqual(f.byPitchResult, {
-      complete: 1, partial: 3, incomplete: 1, unverified: 1, __pending: 1, __won: 1, __lost: 1, __unclear: 0, __none: 3,
+      complete: 1, partial: 5, incomplete: 1, unverified: 1, __pending: 1, __won: 1, __lost: 1, __unclear: 0, __none: 3,
     });
     assert.deepStrictEqual(f.byTemperature, {
-      hot: 1, warm: 1, cold: 0, __pending: 2, __won: 2, __lost: 2, __unclear: 1, __none: 7,
+      hot: 1, ready_to_close: 1, warm: 1, cold: 0, __pending: 2, __won: 2, __lost: 2, __unclear: 2, __none: 8,
     });
   });
 }

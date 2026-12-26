@@ -46,7 +46,7 @@ Three access levels appear below, copied from the router that enforces each one:
   - `GET /api/lead-profile/:phoneKey` — Everything about one lead: tasks, forms, deals, calls, VSL watch time, timeline.
 - [Deals (create & pitch)](#deals-create-pitch)
   - `GET /api/deals/pitch-report` — The Pitches page: pitched deals rolled up per rep and per course, for a Pitched Date range.
-  - `GET /api/deals/:zohoId/pitch-review` — The AI pitch review of one pitched deal: the completion flag, script adherence, risk flags and the next-call plan.
+  - `GET /api/deals/:zohoId/pitch-review` — The AI pitch review of one pitched deal: the completion flag, script adherence, lead temperature and the next-call plan with tips for the rep.
   - `POST /api/deals/:zohoId/pitch-review` — Review the pitch now. Re-runs the model only if calls, notes or the deal changed since the last review.
   - `GET /api/deals/form-options` — What the deal form offers: the pipeline, its stages and the Course Category options.
   - `POST /api/deals` — Create a deal in the Sale pipeline for one lead.
@@ -534,7 +534,7 @@ Every person the dashboard knows about — anyone with a follow-up task, a web o
 | `pitchedFrom / pitchedTo` | YYYY-MM-DD | Latest pitch date window, both inclusive; leads without a pitch date never match. |
 | `course` | string | One of `facets.courses[].name` (matches any of the lead's deals), or `__none`. |
 | `pitchResult` | string | AI pitch review result: `complete`, `partial`, `incomplete`, `unverified`, or `__none` (pitched, not reviewed yet). Counts in `facets.byPitchResult`. |
-| `temperature` | string | AI lead temperature: `hot`, `warm`, `cold`, or `__none` (pitched, no temperature yet). Counts in `facets.byTemperature`. Each row carries `pitchReview: { result, temperature, score }` or null. |
+| `temperature` | string | AI lead temperature, closest to paying first: `hot`, `ready_to_close`, `warm`, `cold`, or `__none` (pitched, no temperature). Only open deals have one; leads whose pitched deals are all closed are under `__won` / `__lost`. Counts in `facets.byTemperature`. Each row carries `pitchReview: { result, temperature, score, dealOpen }` or null. |
 | `sort` | string | lastActivity (default) \| created \| nextFollowUp \| name |
 | `page` | number | Default 1. |
 | `limit` | number | Default 50, capped at 200. |
@@ -802,9 +802,9 @@ Served by `backend/modules/deals/services/pitchReport.js`.
 
 ### `GET /api/deals/:zohoId/pitch-review`
 
-**Any logged-in user.** The AI pitch review of one pitched deal: the completion flag, script adherence, risk flags and the next-call plan.
+**Any logged-in user.** The AI pitch review of one pitched deal: the completion flag, script adherence, lead temperature and the next-call plan with tips for the rep.
 
-> Built by a background worker (PITCH_REVIEW_ENABLED) for every OPEN deal marked Pitched, from the lead's call transcripts and the reps' Bigin call notes, judged against the script for the deal's product (picked from Course Category by pitchReview/playbook/products.json: F2F, Online Live, School Foundation); `product` / `productLabel` name it, and `courseTrack` is the student's level. Bigin is only read, never written. `pitchCompletion` (complete | partial | incomplete | unverified) and `scriptAdherence` (0-100) are computed by fixed rules from the stage coverage, not chosen by the model. `review` is null until the first review. Reps: their own deals only.
+> Built by a background worker (PITCH_REVIEW_ENABLED) for every OPEN deal marked Pitched, from the lead's call transcripts and the reps' Bigin call notes, judged against the script for the deal's product (picked from Course Category by pitchReview/playbook/products.json: F2F, Online Live, School Foundation); `product` / `productLabel` name it, and `courseTrack` is the student's level. Bigin is only read, never written. `pitchCompletion` (complete | partial | incomplete | unverified) and `scriptAdherence` (0-100) are computed by fixed rules from the stage coverage, not chosen by the model. `leadTemperature` (hot | ready_to_close | warm | cold) is judged from the lead's own words, never from the rep's mistakes. `review` is null until the first review. A closed deal keeps its last review, with `leadTemperature` null; `temperatureTrail` lists how the temperature moved, oldest first. Once `hot`, an open deal stays hot: later reviews update the rest. `review.history` holds the reviews it replaced, newest first (up to 20). Reps: their own deals only.
 
 **Request**
 
@@ -839,13 +839,6 @@ const json = await res.json();
     "scriptAdherence": 58,
     "leadTemperature": "warm",
     "summary": "Father interested but wants offline; daughter not yet on the call.",
-    "riskFlags": [
-      {
-        "code": "no_fixed_callback",
-        "label": "No fixed callback day & time",
-        "blocking": true
-      }
-    ],
     "stages": [
       {
         "key": "discovery",
@@ -868,6 +861,9 @@ const json = await res.json();
       "callbackRule": "…",
       "avoid": [
         "pass-rate figures"
+      ],
+      "repTips": [
+        "Send the payment link during the call."
       ]
     },
     "evidence": {
@@ -876,6 +872,30 @@ const json = await res.json();
       "notesConsidered": 2
     },
     "reviewedAt": "2026-12-18T10:00:00.000Z",
+    "history": [
+      {
+        "reviewedAt": "2026-12-16T10:00:00.000Z",
+        "leadTemperature": "hot",
+        "pitchCompletion": "partial",
+        "scriptAdherence": 61,
+        "summary": "…",
+        "nextCall": {
+          "objective": "…"
+        }
+      }
+    ],
+    "temperatureTrail": [
+      {
+        "temperature": "hot",
+        "reason": "…",
+        "since": "2026-12-16T10:00:00.000Z"
+      },
+      {
+        "temperature": "warm",
+        "reason": "…",
+        "since": "2026-12-18T10:00:00.000Z"
+      }
+    ],
     "running": false
   }
 }

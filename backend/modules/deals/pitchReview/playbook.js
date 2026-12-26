@@ -19,7 +19,7 @@ const PLAYBOOK_DIR = process.env.PITCH_PLAYBOOK_DIR || path.join(__dirname, 'pla
 
 // Bump when the prompt or the scoring rules change in a way that should
 // re-review every deal (each product's script has its own fingerprint).
-const PROMPT_VERSION = 'pr-2026-12-22.1';
+const PROMPT_VERSION = 'pr-2026-12-26.1';
 
 // The script's sections, as stages a pitch moves through. Every product's script
 // uses the same 8 stages, so scores compare across products; products.json may
@@ -46,17 +46,19 @@ const STAGE_CREDIT = { done: 1, partial: 0.5, missed: 0 };
 // "Why we lose deals" (script §⚠) plus the "Do NOT say" list, as stable codes.
 // `blocking: true` means the deal cannot be called a complete pitch while the
 // flag stands — the script names these as the moments deals die after a pitch.
+// Rep mistakes. They cap the pitch result (`blocking`) and are never shown as risks:
+// the rep sees them only as advice — the review's own rep tips, else `tip`.
 const RISK_FLAGS = {
-  payment_link_not_sent: { label: 'Lead agreed but payment link not sent', blocking: true },
-  self_serve_redirect: { label: 'Told lead to buy on the website themselves', blocking: false },
-  no_fixed_callback: { label: 'No fixed callback day & time', blocking: true },
-  decision_maker_unknown: { label: 'Never asked who decides', blocking: true },
-  keyword_diagnosis_skipped: { label: 'Repeat student, keyword diagnosis skipped', blocking: false },
-  flat_no_without_alternative: { label: 'Flat "no" with no smaller option', blocking: false },
-  management_answer_pending: { label: 'Promised an answer from management', blocking: false },
-  weak_offline_or_workload_reply: { label: 'Weak reply to offline / workload fear', blocking: false },
-  fee_not_stated: { label: 'Fee never stated clearly', blocking: false },
-  forbidden_claim: { label: 'Said something on the "Do NOT say" list', blocking: false },
+  payment_link_not_sent: { label: 'Lead agreed but payment link not sent', blocking: true, tip: 'Send the payment link during the call, as soon as they agree.' },
+  self_serve_redirect: { label: 'Told lead to buy on the website themselves', blocking: false, tip: 'Do not send them to the website to pay: stay on the call and help them finish.' },
+  no_fixed_callback: { label: 'No fixed callback day & time', blocking: true, tip: 'End every call with a fixed day and time for the next one.' },
+  decision_maker_unknown: { label: 'Never asked who decides', blocking: true, tip: 'Ask who decides, and get that person on the next call.' },
+  keyword_diagnosis_skipped: { label: 'Repeat student, keyword diagnosis skipped', blocking: false, tip: 'Repeat student: do the keyword diagnosis before talking about the course.' },
+  flat_no_without_alternative: { label: 'Flat "no" with no smaller option', blocking: false, tip: 'Never stop at "no": offer a smaller option before ending the call.' },
+  management_answer_pending: { label: 'Promised an answer from management', blocking: false, tip: 'Get the answer you promised from management before you call.' },
+  weak_offline_or_workload_reply: { label: 'Weak reply to offline / workload fear', blocking: false, tip: "Prepare the script's reply to the offline / workload fear." },
+  fee_not_stated: { label: 'Fee never stated clearly', blocking: false, tip: "State today's confirmed fee clearly, then stop and listen." },
+  forbidden_claim: { label: 'Said something on the "Do NOT say" list', blocking: false, tip: 'Stay with the script: avoid everything on the "Do NOT say" list.' },
 };
 const RISK_CODES = Object.keys(RISK_FLAGS);
 
@@ -69,7 +71,9 @@ const PITCH_COMPLETION = ['complete', 'partial', 'incomplete', 'unverified'];
 const COMPLETE_MIN = 75;
 const INCOMPLETE_BELOW = 45;
 
-const LEAD_TEMPERATURE = ['hot', 'warm', 'cold'];
+// How close the LEAD is to paying, closest first — never how well the rep did. The
+// definitions the model judges by are in reviewer.js; the labels in frontend/src/pitchReview.js.
+const LEAD_TEMPERATURE = ['hot', 'ready_to_close', 'warm', 'cold'];
 const OBJECTION_STATUS = ['resolved', 'partial', 'unresolved'];
 
 /**

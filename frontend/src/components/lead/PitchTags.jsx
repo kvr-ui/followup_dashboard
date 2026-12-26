@@ -42,7 +42,7 @@ export function TemperatureTag({ value, reason, compact = false, mini = false })
       {!mini && <span className="pr-tag-k">Lead</span>}
       <span className="pr-tag-v">
         <span className="pr-temp-meter" aria-hidden="true">
-          {[1, 2, 3].map((i) => (
+          {[1, 2, 3, 4].map((i) => (
             <i key={i} className={i <= temp.level ? 'on' : ''} />
           ))}
         </span>

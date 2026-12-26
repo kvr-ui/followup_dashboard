@@ -6,8 +6,8 @@ import { PITCH_COMPLETION, LEAD_TEMPERATURE, STAGE_STATUS } from '../../pitchRev
 import { ClosedTag, PitchResultTag, TemperatureTag } from './PitchTags';
 
 // The AI review of one pitched deal: how far the pitch got against the winning
-// script (the flag + score), what is putting the sale at risk, and the plan
-// for the next call. Read-only towards Bigin — the review lives in the dashboard.
+// script (the flag + score), how close the lead is to paying, and the plan for the
+// next call with tips for the rep. Read-only towards Bigin — the review lives in the dashboard.
 // On a closed deal it stays as history: the last review before the deal closed.
 // It then shows how the deal closed in place of a lead temperature.
 export default function PitchReview({ zohoId, outcome, closedOn }) {
@@ -116,16 +116,6 @@ export default function PitchReview({ zohoId, outcome, closedOn }) {
       <TemperatureTrail trail={review.temperatureTrail} outcome={closed ? outcome : null} closedOn={closedOn} />
 
       {review.summary && <p className="pr-summary">{review.summary}</p>}
-
-      {review.riskFlags && review.riskFlags.length > 0 && (
-        <div className="pr-risks">
-          {review.riskFlags.map((f) => (
-            <span key={f.code} className={`badge ${f.blocking ? 'badge-high' : 'badge-normal'}`} title={f.code}>
-              ⚠ {f.label}
-            </span>
-          ))}
-        </div>
-      )}
 
       {next && <CallPlan next={next} title={closed ? 'Last call plan before the deal closed' : 'Next call plan'} />}
 
@@ -268,6 +258,16 @@ function CallPlan({ next, title }) {
           <span className="pr-sub">Don’t:</span> {next.avoid.join(' · ')}
         </div>
       )}
+      {(next.repTips || []).length > 0 && (
+        <div className="pr-tips">
+          <div className="pr-sub">Tips for the rep</div>
+          <ul>
+            {next.repTips.map((t, i) => (
+              <li key={i}>{t}</li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }
@@ -291,9 +291,6 @@ function EarlierReviews({ history }) {
           </div>
           {h.summary && <p className="pr-summary">{h.summary}</p>}
           {h.temperatureReason && <p className="pr-why">Lead temperature: {h.temperatureReason}</p>}
-          {h.riskFlags && h.riskFlags.length > 0 && (
-            <p className="pr-why">Risks: {h.riskFlags.map((f) => f.label).join(' · ')}</p>
-          )}
           {h.nextCall && <CallPlan next={h.nextCall} title="Call plan at that time" />}
         </div>
       ))}

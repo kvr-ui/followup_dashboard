@@ -286,16 +286,17 @@ async function dueDeals({ limit }) {
       continue;
     }
     if (r.leaseAt && now - new Date(r.leaseAt) < LEASE_MS) continue;
-    if (r.scriptVersion !== P.productFor(d.courseCategory).version || r.promptVersion !== P.PROMPT_VERSION) {
-      due.push({ deal: d, priority: 2 });
-      continue;
-    }
     const checked = r.checkedAt ? new Date(r.checkedAt).getTime() : 0;
     const changed = Math.max(
       d.updatedAt ? new Date(d.updatedAt).getTime() : 0,
       lastCall.has(d.contactPhoneKey) ? new Date(lastCall.get(d.contactPhoneKey)).getTime() : 0
     );
+    const outdated = r.scriptVersion !== P.productFor(d.courseCategory).version || r.promptVersion !== P.PROMPT_VERSION;
+    // Out of attempts with nothing new: it waits for the daily recheck, or it would be
+    // due on every tick and hold a place in the batch that another deal needs.
+    const spent = Boolean(r.error) && (r.attempts || 0) >= MAX_ATTEMPTS;
     if (changed > checked) due.push({ deal: d, priority: 1 });
+    else if (outdated && !spent) due.push({ deal: d, priority: 2 });
     else if (r.error && (r.attempts || 0) < MAX_ATTEMPTS) due.push({ deal: d, priority: 1 });
     else if (now - checked > RECHECK_MS) due.push({ deal: d, priority: 3 });
   }
@@ -374,23 +375,33 @@ function temperatureTrail(review) {
 }
 
 /**
+ * The call plan with its tips for the rep. Risk flags themselves never leave the
+ * server; a review from before the tips existed gets the advice for its flags.
+ */
+function withRepTips({ nextCall, riskFlags }) {
+  if (!nextCall) return null;
+  if ((nextCall.repTips || []).length) return nextCall;
+  const tips = (riskFlags || []).map((code) => P.RISK_FLAGS[code] && P.RISK_FLAGS[code].tip).filter(Boolean);
+  return { ...nextCall, repTips: tips.slice(0, 3) };
+}
+
+/**
  * What the UI shows: the review minus bookkeeping, plus the vocabulary to label it.
  * A closed deal has no lead temperature NOW: it was sold or it was not. What it was
  * before closing stays readable in `history` and `temperatureTrail`.
  */
 function present(review, { closed = false } = {}) {
   if (!review) return null;
-  const { leaseAt, inputsHash, __v, _id, ...rest } = review;
+  const { leaseAt, inputsHash, __v, _id, riskFlags, ...rest } = review;
   const product = review.product ? P.productByKey(review.product) : null;
-  const flags = (codes) => (codes || []).map((code) => ({ code, ...(P.RISK_FLAGS[code] || { label: code }) }));
   return {
     ...rest,
     ...(closed ? { leadTemperature: null, temperatureReason: null } : {}),
     temperatureTrail: temperatureTrail(review),
     productLabel: product ? product.label : null,
-    riskFlags: flags(review.riskFlags),
+    nextCall: withRepTips(review),
     // Newest first, for reading.
-    history: (review.history || []).map((h) => ({ ...h, riskFlags: flags(h.riskFlags) })).reverse(),
+    history: (review.history || []).map(({ riskFlags: hidden, ...h }) => ({ ...h, nextCall: withRepTips({ ...h, riskFlags: hidden }) })).reverse(),
     running: Boolean(leaseAt && Date.now() - new Date(leaseAt) < LEASE_MS),
   };
 }
