@@ -3,6 +3,7 @@ import Login from './components/Login';
 import Dashboard from './components/Dashboard';
 import { api, getToken, setToken } from './api';
 import Toaster from './components/ui/Toaster';
+import Spinner from './components/ui/Spinner';
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -35,7 +36,7 @@ export default function App() {
     setUser(null);
   }
 
-  if (loading) return null;
+  if (loading) return <Spinner />;
   if (unreachable) {
     return (
       <div className="login-wrap">

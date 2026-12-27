@@ -3,11 +3,12 @@ import { api } from '../api';
 import Section from './ui/Section';
 import DataTable from './ui/DataTable';
 import '../styles/views/reports.css';
+import Spinner from './ui/Spinner';
 
 const EMPTY = { name: '', username: '', password: '', role: 'sales', ownerEmail: '', email: '' };
 
 export default function AdminUsers() {
-  const [users, setUsers] = useState([]);
+  const [users, setUsers] = useState(null); // null until loaded
   const [form, setForm] = useState(EMPTY);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -154,7 +155,9 @@ export default function AdminUsers() {
         </form>
       </Section>
 
-      <Section title={`Users (${users.length})`} flush>
+      <Section title={users ? `Users (${users.length})` : 'Users'} flush>
+        {!users && !error && <Spinner />}
+        {users && (
         <DataTable>
           <thead>
             <tr>
@@ -226,6 +229,7 @@ export default function AdminUsers() {
             ))}
           </tbody>
         </DataTable>
+        )}
       </Section>
     </div>
   );

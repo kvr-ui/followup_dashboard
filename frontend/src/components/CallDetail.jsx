@@ -4,6 +4,7 @@ import { formatDateTime } from '../utils';
 import { ts, useRecordingUrl } from './callParts';
 import DataTable from './ui/DataTable';
 import Section from './ui/Section';
+import Spinner from './ui/Spinner';
 
 export default function CallDetail({ callId, onClose }) {
   const [call, setCall] = useState(null);
@@ -55,7 +56,7 @@ export default function CallDetail({ callId, onClose }) {
 
         {error && <div className="error">{error}</div>}
         {!call ? (
-          <p className="subtle">Loading…</p>
+          <Spinner />
         ) : (
           <>
             <section className="drawer-section fields">

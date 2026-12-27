@@ -105,7 +105,6 @@ export default function Sources() {
       />
 
       {error && <div className="error">{error}</div>}
-      {!data && !error && <p className="subtle">Loading source breakdown…</p>}
 
       {data && totals && (
         <>

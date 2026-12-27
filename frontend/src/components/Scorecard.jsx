@@ -12,6 +12,7 @@ import EmptyState from './ui/EmptyState';
 import StatCard, { StatGrid } from './ui/StatCard';
 import Icon from './ui/Icon';
 import '../styles/views/reports.css';
+import Spinner from './ui/Spinner';
 
 /**
  * The sales scorecard — AI call grades turned into something a manager coaches from.
@@ -77,7 +78,7 @@ export default function Scorecard({ user } = {}) {
   };
   const callsColLabel = CALLS_COL[period] || 'Total lead calls';
 
-  if (!res && !error) return <p className="subtle">Loading scorecard…</p>;
+  if (!res && !error) return <Spinner />;
 
   const o = res?.overall || {};
   const cov = res?.coverage || {};

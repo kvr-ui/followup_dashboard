@@ -236,7 +236,6 @@ export default function Marketing() {
       />
 
       {error && <div className="error">{error}</div>}
-      {!data && !error && <p className="subtle">Loading marketing data…</p>}
 
       {data && (
         <>

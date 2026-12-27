@@ -1,11 +1,13 @@
 import '../styles/views/followups.css';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import TaskTable from './TaskTable';
 import SummaryCards from './SummaryCards';
 import Filters from './Filters';
 import PageHeader from './ui/PageHeader';
 import EmptyState from './ui/EmptyState';
 import Icon from './ui/Icon';
+import LoadScope from './ui/LoadScope';
+import { ListLoader } from './ui/Spinner';
 import { api } from '../api';
 import { useSyncReload } from '../useLoad';
 import { extractTasks } from '../utils';
@@ -17,8 +19,9 @@ let savedFilters = { ...DEFAULT_FILTERS };
 
 export default function FollowUps({ isAdmin }) {
   const [tasks, setTasks] = useState([]);
+  const [loaded, setLoaded] = useState(false); // an empty list is only real once this is true
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [filters, setFiltersState] = useState(savedFilters);
 
   const setFilters = useCallback((next) => {
@@ -33,6 +36,7 @@ export default function FollowUps({ isAdmin }) {
     try {
       const json = await api('/api/tasks');
       setTasks((json.data || []).flatMap(extractTasks));
+      setLoaded(true);
       setError('');
     } catch (err) {
       setError(err.message);
@@ -49,7 +53,11 @@ export default function FollowUps({ isAdmin }) {
   useSyncReload(loadTasks);
 
   const summary = useMemo(() => computeSummary(tasks), [tasks]);
-  const filtered = useMemo(() => applyFilters(tasks, filters), [tasks, filters]);
+  // Thousands of rows take a moment to draw. The filters change at once; the list
+  // follows, behind a spinner, so the old tab's rows never sit under the new tab.
+  const listFilters = useDeferredValue(filters);
+  const filtering = listFilters !== filters;
+  const filtered = useMemo(() => applyFilters(tasks, listFilters), [tasks, listFilters]);
 
   // Owner dropdown options (admin only), derived from the loaded tasks.
   const owners = useMemo(() => {
@@ -62,7 +70,7 @@ export default function FollowUps({ isAdmin }) {
   }, [tasks]);
 
   return (
-    <>
+    <LoadScope busy={!loaded && loading} failed={!loaded && Boolean(error)}>
       <SummaryCards
         summary={summary}
         isAdmin={isAdmin}
@@ -72,10 +80,12 @@ export default function FollowUps({ isAdmin }) {
 
       <Filters filters={filters} setFilters={setFilters} owners={owners} isAdmin={isAdmin} />
 
+      {error && <div className="error">{error}</div>}
+
       <PageHeader
         meta={
-          <span id="status" className={error ? 'error' : undefined}>
-            {error || `Showing ${filtered.length} of ${tasks.length} follow-up(s)`}
+          <span id="status">
+            {filtering ? 'Loading…' : `Showing ${filtered.length} of ${tasks.length} follow-up(s)`}
           </span>
         }
         actions={
@@ -86,11 +96,13 @@ export default function FollowUps({ isAdmin }) {
         }
       />
 
-      {filtered.length > 0 ? (
-        <TaskTable tasks={filtered} />
-      ) : (
-        <EmptyState title="No follow-ups match the current filters" />
-      )}
-    </>
+      <ListLoader busy={filtering}>
+        {filtered.length > 0 ? (
+          <TaskTable tasks={filtered} />
+        ) : (
+          <EmptyState title="No follow-ups match the current filters" />
+        )}
+      </ListLoader>
+    </LoadScope>
   );
 }

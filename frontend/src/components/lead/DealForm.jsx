@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api';
 import { toast } from '../../toast';
 import { pitchChanges, validateDealForm, MAX_DEAL_NAME } from './dealChanges';
+import Spinner from '../ui/Spinner';
 
 // The deal form, in a side drawer, laid out like Bigin's own "Create Deal".
 //
@@ -183,7 +184,7 @@ export default function DealForm({ deal, phoneKey, contactName, onClose, onSaved
           </div>
         )}
         {error && <div className="error">{error}</div>}
-        {!options && !optionsError && <p className="subtle">Loading Bigin fields…</p>}
+        {!options && !optionsError && <Spinner small label="Loading Bigin fields…" />}
 
         {/* noValidate: our own messages, not the browser's bubbles. */}
         <form className="deal-form" onSubmit={submit} noValidate>

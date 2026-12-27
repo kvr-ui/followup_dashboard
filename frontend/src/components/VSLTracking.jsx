@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import { useLoad } from '../useLoad';
 import LoadScope from './ui/LoadScope';
@@ -22,6 +22,7 @@ import {
   engagementClass,
   formatWatch,
 } from '../vslStats';
+import { ListLoader } from './ui/Spinner';
 
 // The VSL Tracking tab — who was sent the video, who opened it, and how many
 // minutes they actually watched, next to the name, number and lead source you'd
@@ -110,7 +111,11 @@ export default function VSLTracking({ isAdmin }) {
     return [...m.entries()].map(([email, name]) => ({ email, name }));
   }, [flat]);
 
+  // The rows follow the filters a moment later, behind a spinner (see ListLoader).
+  const filters = useMemo(() => ({ engagement, link, source, search, sort }), [engagement, link, source, search, sort]);
+  const listFilters = useDeferredValue(filters);
   const rows = useMemo(() => {
+    const { engagement, link, source, search, sort } = listFilters;
     let out = flat.filter(ENGAGEMENT_FILTERS[engagement] || ENGAGEMENT_FILTERS.all);
     out = out.filter(LINK_FILTERS[link] || LINK_FILTERS.all);
     if (source !== 'all') out = out.filter((l) => l.sourceKey === source);
@@ -124,7 +129,7 @@ export default function VSLTracking({ isAdmin }) {
       );
     }
     return sortRows(out, sort.key, sort.dir);
-  }, [flat, engagement, link, source, search, sort]);
+  }, [flat, listFilters]);
 
   // Every card is a shortcut into one combination of filters, so it resets all of
   // them — clicking "Watched" while "Not in dashboard" is still selected would
@@ -171,7 +176,6 @@ export default function VSLTracking({ isAdmin }) {
         </div>
       )}
 
-      {!res && !error && <p className="subtle">Loading VSL watch data…</p>}
 
       {res && res.configured !== false && (
         <>
@@ -278,7 +282,7 @@ export default function VSLTracking({ isAdmin }) {
           <PageHeader
             meta={
               <span id="status">
-                Showing {rows.length} of {flat.length} VSL lead(s) ·{' '}
+                {listFilters === filters ? `Showing ${rows.length} of ${flat.length} VSL lead(s)` : 'Loading…'} ·{' '}
                 {Math.round(totals.minutesTotal || 0)} minutes watched in total
               </span>
             }
@@ -300,39 +304,41 @@ export default function VSLTracking({ isAdmin }) {
             </p>
           )}
 
-          {rows.length === 0 ? (
-            <EmptyState title="No VSL leads match the current filters" />
-          ) : (
-            <DataTable className="mkt-wide">
-              <thead>
-                <tr>
-                  <th>Lead</th>
-                  <th>Mobile</th>
-                  <th>Lead source</th>
-                  <th className="mkt-sortable" onClick={() => toggleSort('watchSeconds')}>
-                    Minutes watched{sortArrow('watchSeconds')}
-                  </th>
-                  <th>Engagement</th>
-                  <th className="mkt-sortable" onClick={() => toggleSort('lastActivityAt')}>
-                    Last activity{sortArrow('lastActivityAt')}
-                  </th>
-                  <th>Follow-up</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((lead) => (
-                  <Row key={lead.leadId} lead={lead} />
-                ))}
-              </tbody>
-            </DataTable>
-          )}
+          <ListLoader busy={listFilters !== filters}>
+            {rows.length === 0 ? (
+              <EmptyState title="No VSL leads match the current filters" />
+            ) : (
+              <DataTable className="mkt-wide">
+                <thead>
+                  <tr>
+                    <th>Lead</th>
+                    <th>Mobile</th>
+                    <th>Lead source</th>
+                    <th className="mkt-sortable" onClick={() => toggleSort('watchSeconds')}>
+                      Minutes watched{sortArrow('watchSeconds')}
+                    </th>
+                    <th>Engagement</th>
+                    <th className="mkt-sortable" onClick={() => toggleSort('lastActivityAt')}>
+                      Last activity{sortArrow('lastActivityAt')}
+                    </th>
+                    <th>Follow-up</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((lead) => (
+                    <Row key={lead.leadId} lead={lead} />
+                  ))}
+                </tbody>
+              </DataTable>
+            )}
+          </ListLoader>
         </>
       )}
     </LoadScope>
   );
 }
 
-function Row({ lead }) {
+const Row = memo(function Row({ lead }) {
   const watch = lead.watch || {};
   // The row opens the lead page. A lead with no usable phone has nowhere to go.
   const leadKey = rowPhoneKey(lead, lead.phone);
@@ -418,4 +424,4 @@ function Row({ lead }) {
       </td>
     </tr>
   );
-}
+});

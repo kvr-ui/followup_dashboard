@@ -8,6 +8,7 @@ import DataTable from './ui/DataTable';
 import StatCard, { StatGrid } from './ui/StatCard';
 import Icon from './ui/Icon';
 import { formatCount as fmtNum, formatShortDateTime as fmtDate } from '../format';
+import Spinner from './ui/Spinner';
 
 // What the AI providers have cost us, and what is left on each account.
 //
@@ -206,7 +207,7 @@ export default function ApiUsage() {
   }, [days]);
 
   if (error) return <div className="error">{error}</div>;
-  if (!data) return <p className="subtle">Loading API usage…</p>;
+  if (!data) return <Spinner />;
 
   return (
     <LoadScope busy={loading} failed={failed}>

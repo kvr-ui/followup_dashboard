@@ -13,6 +13,7 @@ import EmptyState from './ui/EmptyState';
 import Icon from './ui/Icon';
 import { formatCount, formatDay, formatPct, formatRupees, localIso } from '../adStats';
 import { formatShortDateTime as formatTime } from '../format';
+import Spinner from './ui/Spinner';
 
 // The Rep Lifecycle tab: what happens between a lead arriving and its first
 // call, for one rep's leads, split by how they ended (won / lost / junk / open).
@@ -149,7 +150,7 @@ function Timeline({ contactId }) {
     };
   }, [contactId]);
 
-  if (state.loading) return <p className="subtle">Loading timeline…</p>;
+  if (state.loading) return <Spinner small label="Loading timeline…" />;
   if (state.error) return <div className="error">{state.error}</div>;
   const items = state.lead.timeline || [];
   return (
@@ -245,7 +246,6 @@ export default function RepLifecycle() {
       </FilterBar>
 
       {error && <div className="error">{error}</div>}
-      {!data && !error && <p className="subtle">Loading lifecycle…</p>}
 
       {data && (
         <>

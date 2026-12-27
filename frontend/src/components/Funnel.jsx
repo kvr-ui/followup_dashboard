@@ -11,6 +11,7 @@ import Section from './ui/Section';
 import StatCard, { StatGrid } from './ui/StatCard';
 import EmptyState from './ui/EmptyState';
 import Icon from './ui/Icon';
+import Spinner from './ui/Spinner';
 
 // The Funnel tab — MQL vs SQL by lead source and month, the same numbers as the
 // Bigin MQL/SQL report, plus what those leads became.
@@ -206,7 +207,7 @@ function WonDrawer({ cell, filters, asOf, onClose }) {
           {res && ` — ${formatCount(res.leads.length)} leads · ${formatRupeesWhole(res.revenue)}`}
         </p>
         {error && <div className="error">{error}</div>}
-        {!res && !error && <p className="subtle">Loading…</p>}
+        {!res && !error && <Spinner />}
         {res && !res.leads.length && <p className="subtle">No won leads here.</p>}
         {res?.leads.map((l, i) => (
           <section key={l.contactId} className="drawer-section funnel-won-lead">
@@ -365,7 +366,6 @@ export default function Funnel({ isAdmin }) {
           Run the contact backfill, or wait for the Bigin contact webhook.
         </EmptyState>
       )}
-      {!res && !error && <p className="subtle">Loading…</p>}
 
       {isAdmin && res?.owners?.length > 0 && (
         <Section title="Owner × month" flush>

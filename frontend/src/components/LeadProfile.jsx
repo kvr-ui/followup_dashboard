@@ -14,6 +14,7 @@ import LeadForms from './lead/LeadForms';
 import LeadOlderTasks from './lead/LeadOlderTasks';
 import LeadError from './lead/LeadError';
 import { callScoreStats } from './lead/format';
+import Spinner from './ui/Spinner';
 
 // One page per lead at #/lead/<phoneKey>, built from GET /api/lead-profile/:phoneKey.
 //
@@ -91,7 +92,7 @@ export default function LeadProfile({ phoneKey }) {
           <div className="lp-header">
             <BackButton />
           </div>
-          <p className="subtle">Loading lead…</p>
+          <Spinner label="Loading lead…" />
         </div>
       );
     }

@@ -7,6 +7,7 @@ import DataTable from './ui/DataTable';
 import StatCard, { StatGrid } from './ui/StatCard';
 import EmptyState from './ui/EmptyState';
 import { formatPaise, formatRupees, formatDay, monthLabel } from '../format';
+import Spinner from './ui/Spinner';
 
 // Marketing → Budget & Spend (admin only — the /api/ads router is admin-gated).
 //
@@ -68,7 +69,7 @@ export default function BudgetSpend() {
       />
 
       {error && <div className="error">{error}</div>}
-      {!running && !error && <p className="subtle">Loading…</p>}
+      {!running && !error && <Spinner />}
 
       {running && monthly && <BudgetSpendView running={running} monthly={monthly} google={google} />}
     </div>

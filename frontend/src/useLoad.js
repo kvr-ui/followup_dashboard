@@ -19,11 +19,14 @@ export function useSyncReload(load) {
  *
  * Figures seen in the last few minutes come back at once and refresh quietly.
  * Otherwise it shows the shared loading toast. Answers to an older filter are
- * ignored. The Sync buttons reload it. `run` is stable. Wrap the view in <LoadScope busy={loading} failed={failed}> so
- * the old figures are covered while the new ones load, and hidden if that fails.
+ * ignored. The Sync buttons reload it. `run` is stable. Wrap the view in
+ * <LoadScope busy={loading} failed={failed}>: it shows the spinner, and covers
+ * the old figures while the new ones load.
  */
 export function useLoad() {
-  const [loading, setLoading] = useState(false);
+  // True from the first render: every view loads on mount, and must not show
+  // zeros for the moment before it does.
+  const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [runner] = useState(() => createLatestRunner(tracker, { setLoading, setFailed }, responseCache));
   useEffect(() => {

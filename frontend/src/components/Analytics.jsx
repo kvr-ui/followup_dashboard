@@ -7,6 +7,7 @@ import EmptyState from './ui/EmptyState';
 import StatCard, { StatGrid } from './ui/StatCard';
 import Icon from './ui/Icon';
 import '../styles/views/reports.css';
+import Spinner from './ui/Spinner';
 
 function rateTone(rate) {
   if (rate >= 70) return 'green';
@@ -33,7 +34,7 @@ export default function Analytics() {
   useSyncReload(load);
 
   if (error) return <div className="error">{error}</div>;
-  if (!data) return <p className="subtle">Loading analytics…</p>;
+  if (!data) return <Spinner />;
 
   const { totals, users } = data;
 

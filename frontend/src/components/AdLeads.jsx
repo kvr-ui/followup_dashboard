@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import { useLoad } from '../useLoad';
 import LoadScope from './ui/LoadScope';
@@ -23,6 +23,7 @@ import {
 } from '../adStats';
 import { statusClass } from '../utils';
 import { formatDateTime } from '../format';
+import { ListLoader } from './ui/Spinner';
 
 // The Ad Leads tab — every captured web and Meta lead in one list, carrying the
 // three facts the tab exists to answer: which campaign it came from, whether
@@ -135,7 +136,11 @@ export default function AdLeads() {
     };
   }, [leads]);
 
+  // The rows follow the filters a moment later, behind a spinner (see ListLoader).
+  const filters = useMemo(() => ({ source, form, link, resolution, status }), [source, form, link, resolution, status]);
+  const listFilters = useDeferredValue(filters);
   const rows = useMemo(() => {
+    const { source, form, link, resolution, status } = listFilters;
     let out = leads || [];
     if (source !== 'all') out = out.filter((l) => l.source === source);
     if (form !== 'all') out = out.filter((l) => l.source === 'web' && l.form === form);
@@ -143,7 +148,7 @@ export default function AdLeads() {
     out = out.filter(RESOLUTION_FILTERS[resolution]);
     out = out.filter(STATUS_FILTERS[status]);
     return out;
-  }, [leads, source, form, link, resolution, status]);
+  }, [leads, listFilters]);
 
   // Every card is a shortcut into one combination of the three filters, so it
   // sets all of them — clicking "Closed with sale" while "Not linked" is still
@@ -174,7 +179,6 @@ export default function AdLeads() {
       />
 
       {error && <div className="error">{error}</div>}
-      {!leads && !error && <p className="subtle">Loading ad leads…</p>}
 
       {leads && (
         <>
@@ -270,7 +274,7 @@ export default function AdLeads() {
           <PageHeader
             meta={
               <span id="status">
-                Showing {formatCount(rows.length)} of {formatCount(counts.all)} lead(s) ·{' '}
+                {listFilters === filters ? `Showing ${formatCount(rows.length)} of ${formatCount(counts.all)} lead(s)` : 'Loading…'} ·{' '}
                 {formatCount(counts.web)} web, {formatCount(counts.meta)} Meta
               </span>
             }
@@ -284,35 +288,37 @@ export default function AdLeads() {
             </p>
           )}
 
-          {rows.length === 0 ? (
-            <EmptyState title="No leads match the current filters" />
-          ) : (
-            <DataTable className="mkt-wide">
-              <thead>
-                <tr>
-                  <th>Contact</th>
-                  <th>Captured</th>
-                  <th>Source</th>
-                  <th>UTM</th>
-                  <th>Campaign</th>
-                  <th>Status</th>
-                  <th>Follow-up</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((lead) => (
-                  <LeadRow key={`${lead.source}-${lead.id}`} lead={lead} />
-                ))}
-              </tbody>
-            </DataTable>
-          )}
+          <ListLoader busy={listFilters !== filters}>
+            {rows.length === 0 ? (
+              <EmptyState title="No leads match the current filters" />
+            ) : (
+              <DataTable className="mkt-wide">
+                <thead>
+                  <tr>
+                    <th>Contact</th>
+                    <th>Captured</th>
+                    <th>Source</th>
+                    <th>UTM</th>
+                    <th>Campaign</th>
+                    <th>Status</th>
+                    <th>Follow-up</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((lead) => (
+                    <LeadRow key={`${lead.source}-${lead.id}`} lead={lead} />
+                  ))}
+                </tbody>
+              </DataTable>
+            )}
+          </ListLoader>
         </>
       )}
     </LoadScope>
   );
 }
 
-function LeadRow({ lead }) {
+const LeadRow = memo(function LeadRow({ lead }) {
   const utm = lead.utm;
   // The row opens the lead page. A lead with no usable phone has nowhere to go.
   const leadKey = rowPhoneKey(lead, lead.phone);
@@ -404,7 +410,7 @@ function LeadRow({ lead }) {
       </td>
     </tr>
   );
-}
+});
 
 // The badge says what happened; the line under it says on what evidence. A won or
 // lost badge is backed by the Bigin deal STAGE verbatim rather than our label for

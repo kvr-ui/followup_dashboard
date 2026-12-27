@@ -76,11 +76,11 @@ export function createLatestRunner(tracker, { setLoading, setFailed }, cache = n
       if (!behind) good = false;
       if (fromCache) {
         tracker.end(key); // an earlier, visible load is no longer wanted
-        setLoading(false);
         const old = await stored.data;
         if (mine !== latest) return;
         shown = stored.key;
         onData(old);
+        setLoading(false);
         onError('');
         setFailed(false);
         loadedBefore = true;

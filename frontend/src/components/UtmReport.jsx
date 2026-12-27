@@ -86,7 +86,6 @@ export default function UtmReport() {
       />
 
       {error && <div className="error">{error}</div>}
-      {!data && !error && <p className="subtle">Loading UTM report…</p>}
 
       {data && (
         <>

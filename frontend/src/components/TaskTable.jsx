@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { formatDateTime, priorityClass, statusClass, getContact } from '../utils';
 import { classifyDue } from '../taskStats';
 import CopyButton from './CopyButton';
@@ -101,7 +102,10 @@ function TaskRow({ task, receivedAt, category, categorySource, leadSource, vslMi
   );
 }
 
-export default function TaskTable({ tasks }) {
+// Memoised: drawing thousands of rows is the slow part of changing a filter.
+export default memo(TaskTable);
+
+function TaskTable({ tasks }) {
   return (
     <DataTable>
       <thead>

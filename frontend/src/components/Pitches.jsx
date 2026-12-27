@@ -14,6 +14,7 @@ import CourseMatrix, { HeatLegend } from './pitches/CourseMatrix';
 import DealsTable from './pitches/DealsTable';
 import '../styles/views/deals.css';
 import '../styles/views/pitches.css';
+import LoadScope from './ui/LoadScope';
 
 // The Pitches tab — every deal ticked "Pitched" in Bigin: who pitched, when, and
 // which course.
@@ -164,9 +165,8 @@ export default function Pitches({ isAdmin }) {
         </div>
       )}
 
-      {/* While a new slice loads, the previous one stays on screen, dimmed —
-          no flash, no layout jump. */}
-      <div className={`pt-body${loading && res ? ' is-refreshing' : ''}${failed ? ' is-failed' : ''}`} aria-busy={loading}>
+      <div className="pt-body">
+        <LoadScope busy={loading} failed={failed}>
         <KpiRow
           totals={totals}
           prev={compare ? prev : null}
@@ -259,6 +259,7 @@ export default function Pitches({ isAdmin }) {
             </Section>
           </>
         )}
+        </LoadScope>
       </div>
     </div>
   );

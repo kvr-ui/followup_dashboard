@@ -407,7 +407,6 @@ export default function AdPerformance() {
       />
 
       {error && <div className="error">{error}</div>}
-      {!data && !error && <p className="subtle">Loading ad performance…</p>}
 
       {data && (
         <>

@@ -4,6 +4,7 @@ import { toast } from '../../toast';
 import { formatDateTime, formatDay } from '../../format';
 import { PITCH_COMPLETION, LEAD_TEMPERATURE, STAGE_STATUS } from '../../pitchReview';
 import { ClosedTag, PitchResultTag, TemperatureTag } from './PitchTags';
+import Spinner from '../ui/Spinner';
 
 // The AI review of one pitched deal: how far the pitch got against the winning
 // script (the flag + score), how close the lead is to paying, and the plan for the
@@ -49,7 +50,7 @@ export default function PitchReview({ zohoId, outcome, closedOn }) {
     }
   }
 
-  if (state.loading) return <div className="pr-box subtle">Loading pitch review…</div>;
+  if (state.loading) return <div className="pr-box"><Spinner small label="Loading pitch review…" /></div>;
   if (state.error) return <div className="pr-box subtle">Pitch review unavailable: {state.error}</div>;
 
   const { review, enabled } = state.data || {};
