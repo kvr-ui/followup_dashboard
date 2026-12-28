@@ -11,6 +11,7 @@ const watiRoutes = require('./routes/wati');
 const biginSyncRoutes = require('./routes/biginSync');
 const callRoutes = require('./modules/calls/routes/calls'); // v2: call grading
 const installmentRoutes = require('./modules/calls/routes/installments'); // v2: pending payments
+const salesRoutes = require('./modules/calls/routes/sales'); // won deals, for sales by month and rep
 const upsellRoutes = require('./modules/calls/routes/upsells'); // v2: upsold leads
 const callWebhookRoutes = require('./modules/calls/routes/webhooks'); // v2: TeleCMI + Bigin deal webhooks
 const contactWebhookRoutes = require('./modules/leads/routes/contactWebhook'); // Bigin contact create/edit
@@ -65,6 +66,7 @@ app.use('/api/wati', watiRoutes);
 app.use('/api/bigin/sync', biginSyncRoutes); // auth; the Sync Bigin button
 app.use('/api/calls', callRoutes); // admin-only
 app.use('/api/installments', installmentRoutes); // auth + role-based filtering (reps see their own)
+app.use('/api/sales', salesRoutes); // auth + role-based filtering (reps see their own)
 app.use('/api/upsells', upsellRoutes); // auth + role-based filtering (reps see their own)
 app.use('/api/vsl', vslRoutes); // auth + role-based filtering (reps see their own)
 // Auth; reps only for leads they own a Task/Deal/Call on. Deliberately NOT under

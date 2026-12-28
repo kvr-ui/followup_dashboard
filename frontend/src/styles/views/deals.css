@@ -95,3 +95,254 @@ table.data-table th.deals-share-col {
   justify-content: space-between;
   margin-top: var(--space-3);
 }
+
+/* Sales: month × rep amounts, each a button that lists its deals. */
+.sales-section {
+  margin-bottom: var(--space-4);
+}
+.sales-cell {
+  display: inline-block;
+  margin: -4px -8px;
+  padding: 4px 8px;
+  background: none;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  font: inherit;
+  text-align: right;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sales-cell:hover,
+.sales-cell.on {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.sales-count {
+  display: block;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 400;
+}
+/* Clear of the sticky top bar when a clicked amount scrolls here. */
+.sales-list {
+  scroll-margin-top: 72px;
+}
+
+/* Sales: period buttons, then the chart beside each rep's total. */
+.sales-periods.tabs {
+  margin: 0;
+  flex-wrap: wrap;
+}
+.sales-charts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: var(--space-4);
+  align-items: stretch;
+}
+.sales-charts > * {
+  margin: 0;
+}
+.sales-charts.single {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (max-width: 1000px) {
+  .sales-charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.sc-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px var(--space-4);
+  margin-bottom: var(--space-3);
+  color: var(--ink-2);
+  font-size: 0.78rem;
+}
+.sc-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 2px;
+}
+.sc-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.sc-plot {
+  position: relative;
+  height: 290px;
+  --axis: 52px; /* room for the ₹ labels */
+  --foot: 24px; /* room for the dates */
+  --head: 22px; /* room for the label on the tallest column */
+}
+.sc-grid {
+  position: absolute;
+  left: var(--axis);
+  right: 0;
+  bottom: calc(var(--foot) + (100% - var(--foot) - var(--head)) * var(--y));
+  border-top: 1px solid var(--border);
+}
+.sc-grid span {
+  position: absolute;
+  right: calc(100% + 8px);
+  top: -0.6em;
+  color: var(--muted);
+  font-size: 0.7rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.sc-cols {
+  position: absolute;
+  inset: var(--head) 0 0 var(--axis);
+  display: flex;
+}
+.sc-col,
+.sc-col:hover,
+.sc-col:disabled {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 0 var(--foot);
+  background: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  opacity: 1;
+  cursor: pointer;
+}
+.sc-col:disabled {
+  cursor: default;
+}
+.sc-col:not(:disabled):hover,
+.sc-col:focus-visible {
+  background: linear-gradient(var(--surface-inset), var(--surface-inset)) top / 100% calc(100% - var(--foot)) no-repeat;
+}
+.sc-stack {
+  position: relative;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 2px;
+  width: 64%;
+  max-width: 24px;
+}
+.sc-stack i {
+  flex: 1 1 0;
+  min-height: 0;
+}
+.sc-stack i:last-child {
+  border-radius: 4px 4px 0 0;
+}
+.sc-cap {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--ink);
+  font-size: 0.7rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.sc-x {
+  position: absolute;
+  bottom: 0;
+  color: var(--muted);
+  font-size: 0.7rem;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.sc-tip {
+  display: none;
+  position: absolute;
+  top: 0;
+  left: calc(100% + 4px);
+  z-index: 5;
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow);
+  color: var(--ink-2);
+  font-size: 0.76rem;
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: left;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.sc-tip.left {
+  left: auto;
+  right: calc(100% + 4px);
+}
+.sc-col:hover .sc-tip,
+.sc-col:focus-visible .sc-tip {
+  display: block;
+}
+.sc-tip strong {
+  color: var(--ink);
+}
+.sc-tip-head,
+.sc-tip-row {
+  display: block;
+}
+.sc-tip-row i {
+  display: inline-block;
+  width: 12px;
+  height: 3px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.sr-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.sr-row,
+.sr-row:hover {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px var(--space-2);
+  padding: 6px 8px;
+  background: none;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  font-size: 0.84rem;
+  text-align: left;
+  cursor: pointer;
+}
+.sr-row:hover,
+.sr-row[aria-pressed='true'] {
+  background: var(--surface-inset);
+}
+.sr-row.dim {
+  opacity: 0.45;
+}
+.sr-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sr-value {
+  font-variant-numeric: tabular-nums;
+}
+.sr-track {
+  grid-column: 1 / -1;
+  height: 8px;
+}
+.sr-track i {
+  display: block;
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+}
+.sr-meta {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 0.74rem;
+}

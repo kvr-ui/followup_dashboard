@@ -865,11 +865,39 @@ export const GROUPS = [
   // -------------------------------------------------------------------------
   {
     id: 'money',
-    title: 'Installments & Upsells',
+    title: 'Sales, Installments & Upsells',
     blurb:
       'Deliberately NOT admin-only, unlike the rest of the calls module: every rep needs their own ' +
       'chase list. The controllers scope non-admins to their own deals.',
     endpoints: [
+      {
+        method: 'GET',
+        path: '/api/sales',
+        auth: USER,
+        summary: 'Every won deal (Closed with Sale) with its value, newest closing date first.',
+        source: 'backend/modules/calls/controllers/salesController.js',
+        note: 'The Sales tab groups these by the month of `closingDate`. `amount: 0` means no Amount in Bigin.',
+        query: [['owner', 'email', 'Admins only — ignored for reps, who are pinned to their own deals.']],
+        response: {
+          success: true,
+          count: 427,
+          totalValue: 9232714,
+          data: [
+            {
+              id: '4876…',
+              dealName: 'Rahul S — CA Inter',
+              contactName: 'Rahul S',
+              contactPhone: '+919876543210',
+              phoneKey: '9876543210',
+              ownerName: 'Veera',
+              ownerEmail: 'veera@example.com',
+              closingDate: '2026-12-14',
+              amount: 45000,
+              products: ['CA Inter'],
+            },
+          ],
+        },
+      },
       {
         method: 'GET',
         path: '/api/installments',

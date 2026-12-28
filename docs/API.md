@@ -65,7 +65,8 @@ Three access levels appear below, copied from the router that enforces each one:
   - `GET /api/calls/pipeline-health` — Is anything falling through the cracks? Read-only view of the audit the scheduler runs.
   - `GET /api/calls/usage` — What the AI pipeline has spent (Sarvam tokens, ElevenLabs audio) and what balance is left.
   - `POST /api/calls/sync` — Pull recent answered calls from TeleCMI now (incremental, idempotent on cmiuid).
-- [Installments & Upsells](#installments-upsells)
+- [Sales, Installments & Upsells](#sales-installments-upsells)
+  - `GET /api/sales` — Every won deal (Closed with Sale) with its value, newest closing date first.
   - `GET /api/installments` — Won deals with a balance outstanding, longest-overdue first.
   - `GET /api/upsells` — Won deals with Up_Scale set, newest first, priced against the product baseline.
 - [VSL watch time](#vsl-watch-time)
@@ -1898,9 +1899,65 @@ Served by `backend/modules/calls/controllers/callController.js`.
 
 ---
 
-## Installments & Upsells
+## Sales, Installments & Upsells
 
 Deliberately NOT admin-only, unlike the rest of the calls module: every rep needs their own chase list. The controllers scope non-admins to their own deals.
+
+### `GET /api/sales`
+
+**Any logged-in user.** Every won deal (Closed with Sale) with its value, newest closing date first.
+
+> The Sales tab groups these by the month of `closingDate`. `amount: 0` means no Amount in Bigin.
+
+**Query parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `owner` | email | Admins only — ignored for reps, who are pinned to their own deals. |
+
+**Request**
+
+```bash
+curl 'http://localhost:3000/api/sales' \
+  -H 'Authorization: Bearer <YOUR_TOKEN>'
+```
+
+```js
+const res = await fetch('/api/sales', {
+  headers: {
+    Authorization: `Bearer ${token}`,
+  },
+});
+const json = await res.json();
+```
+
+**Response** `200`
+
+```json
+{
+  "success": true,
+  "count": 427,
+  "totalValue": 9232714,
+  "data": [
+    {
+      "id": "4876…",
+      "dealName": "Rahul S — CA Inter",
+      "contactName": "Rahul S",
+      "contactPhone": "+919876543210",
+      "phoneKey": "9876543210",
+      "ownerName": "Veera",
+      "ownerEmail": "veera@example.com",
+      "closingDate": "2026-12-14",
+      "amount": 45000,
+      "products": [
+        "CA Inter"
+      ]
+    }
+  ]
+}
+```
+
+Served by `backend/modules/calls/controllers/salesController.js`.
 
 ### `GET /api/installments`
 

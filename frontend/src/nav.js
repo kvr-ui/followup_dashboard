@@ -4,6 +4,7 @@ import Leads from './components/Leads';
 import AdLeads from './components/AdLeads';
 import AdPerformance from './components/AdPerformance';
 import Funnel from './components/Funnel';
+import Sales from './components/Sales';
 import Installments from './components/Installments';
 import Upsells from './components/Upsells';
 import Pitches from './components/Pitches';
@@ -61,6 +62,7 @@ export const MODULES = [
     icon: 'deals',
     tabs: [
       { id: 'funnel', label: 'Funnel', component: Funnel, legacy: 'funnel' },
+      { id: 'sales', label: 'Sales', repLabel: 'My sales', component: Sales },
       { id: 'installments', label: 'Installments', component: Installments, legacy: 'installments' },
       { id: 'upsells', label: 'Upsells', component: Upsells, legacy: 'upsells' },
     ],
