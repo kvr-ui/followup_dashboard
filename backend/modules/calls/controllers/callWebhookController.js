@@ -227,12 +227,16 @@ function normalizeDealPayload(b) {
   const upScale = pick('Up_Scale', 'up_scale', 'upScale', 'upscale');
   const installment = pick('Installment', 'installment', 'instalment');
 
+  // Same rule for these two: absent (or unreadable, like "10,000") is not "no date" or "₹0". upsertDeal reads them
+  // from the deal record instead of blanking what is stored.
+  const amount = pick('Amount', 'amount');
+
   return {
     id: String(id),
     Deal_Name: pick('Deal_Name', 'deal_name', 'dealName', 'name') || null,
     Stage: pick('Stage', 'stage') || null,
-    Closing_Date: pick('Closing_Date', 'closing_date', 'closingDate') || null,
-    Amount: Number(pick('Amount', 'amount') || 0),
+    Closing_Date: pick('Closing_Date', 'closing_date', 'closingDate'),
+    Amount: Number.isFinite(Number(amount)) ? Number(amount) : undefined,
     Reasons: reasons,
     Up_Scale: upScale,
     Installment: installment,

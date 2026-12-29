@@ -24,7 +24,7 @@ const webhook = (extra = {}) => ({
   Owner: { id: 'U-REP', email: 'rep@focas.com', name: 'Rep' },
   ...extra,
 });
-const full = (extra = {}) => webhook({ Up_Scale: null, Installment: null, Reasons: null, ...extra });
+const full = (extra = {}) => webhook({ Up_Scale: null, Installment: null, Reasons: null, Closing_Date: null, Amount: 0, ...extra });
 
 const stored = () => state.upserts[state.upserts.length - 1];
 
@@ -102,4 +102,23 @@ test('the rest of the deal is unaffected by the pitch work', async () => {
   assert.equal(doc.amount, 25000);
   assert.equal(doc.outcome, 'won');
   assert.equal(doc.ownerEmail, 'rep@focas.com');
+});
+
+test('webhook without closing date and amount: both come from the deal record', async () => {
+  state.bigin.records.D1 = full({ Stage: 'Closed with Sale', Closing_Date: '2026-07-09', Amount: 10000 });
+  await upsertDeal(webhook({ Stage: 'Closed with Sale' }), 'webhook');
+  assert.equal(stored().closingDate, '2026-07-09');
+  assert.equal(stored().amount, 10000);
+});
+
+test('closing date and amount are left alone when the record cannot be read', async () => {
+  await upsertDeal(webhook({ Stage: 'Closed with Sale' }), 'webhook');
+  assert.equal('closingDate' in stored(), false);
+  assert.equal('amount' in stored(), false);
+});
+
+test('Bigin saying "no closing date" still clears it', async () => {
+  await upsertDeal(full({ Pitched: false }), 'poll');
+  assert.equal(stored().closingDate, null);
+  assert.equal(stored().amount, 0);
 });

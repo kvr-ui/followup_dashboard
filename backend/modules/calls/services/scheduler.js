@@ -530,15 +530,20 @@ async function onlyChangedDeals(deals, { full = false } = {}) {
   });
 }
 
-/** Deals whose stage or amount is not what Bigin has, though the version matches. */
+/** Deals whose stage, amount or closing date is not what Bigin has, though the version matches. */
 async function driftedDeals(deals) {
-  const have = await Deal.find({}, { zohoId: 1, stage: 1, amount: 1 }).lean();
+  const have = await Deal.find({}, { zohoId: 1, stage: 1, amount: 1, closingDate: 1 }).lean();
   const held = new Map(have.map((d) => [d.zohoId, d]));
   return new Set(
     deals
       .filter((d) => {
         const mine = held.get(String(d.id));
-        return mine && ((mine.stage || null) !== (d.Stage || null) || (mine.amount || 0) !== (Number(d.Amount) || 0));
+        return (
+          mine &&
+          ((mine.stage || null) !== (d.Stage || null) ||
+            (mine.amount || 0) !== (Number(d.Amount) || 0) ||
+            (mine.closingDate || null) !== (d.Closing_Date || null))
+        );
       })
       .map((d) => d.id)
   );
@@ -546,7 +551,7 @@ async function driftedDeals(deals) {
 
 /**
  * `changedOnly` skips deals we already hold: each one costs Bigin reads of its own.
- * `full` reads every deal in Bigin, and also checks stage, amount and pitch.
+ * `full` reads every deal in Bigin, and also checks stage, amount, closing date and pitch.
  */
 async function pullDeals({ changedOnly = false, full = false } = {}) {
   const startedAt = new Date();

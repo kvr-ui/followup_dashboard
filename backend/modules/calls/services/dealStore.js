@@ -207,6 +207,7 @@ function pitchFrom(rec, names) {
  *   - lost reason : LOST deals whose payload omitted the field
  *   - up-scale    : any deal whose payload omitted the field
  *   - installment : any deal whose payload omitted the field
+ *   - closing date, amount : any deal whose payload omitted them
  *   - pitch       : any deal whose payload omitted the Pitched field
  *                   (Pitched / Pitched Date / Course Category travel together)
  *
@@ -226,6 +227,8 @@ async function hydrate(raw, outcome) {
   let reason = cleanReason(raw.Reasons);
   let upScale = cleanReason(raw.Up_Scale); // same "-None-" convention
   let installment = cleanMoney(raw.Installment); // currency, not a picklist
+  let closingDate = cleanDate(raw.Closing_Date);
+  let amount = Number(raw.Amount) || 0;
   let products = [];
   const names = await pitchApiNames();
   let pitch = pitchFrom(raw, names);
@@ -244,11 +247,14 @@ async function hydrate(raw, outcome) {
   const needReason = outcome === 'lost' && raw.Reasons === undefined;
   const needUpScale = raw.Up_Scale === undefined;
   const needInstallment = raw.Installment === undefined;
+  // Absent, or written in a format we can't read.
+  const needClosing = raw.Closing_Date === undefined || Boolean(raw.Closing_Date && !closingDate);
+  const needAmount = raw.Amount === undefined;
   const needPitch = raw[names.pitched] === undefined;
   const needOwner = !email;
   const needProducts = closed;
 
-  if ((needOwner || needReason || needUpScale || needInstallment || needPitch || needProducts) && raw.id) {
+  if ((needOwner || needReason || needUpScale || needInstallment || needClosing || needAmount || needPitch || needProducts) && raw.id) {
     const rec = await fetchDealRecord(raw.id);
     if (rec) {
       if (needOwner && rec.Owner && rec.Owner.email) {
@@ -259,6 +265,8 @@ async function hydrate(raw, outcome) {
       if (needReason) reason = cleanReason(rec.Reasons);
       if (needUpScale) upScale = cleanReason(rec.Up_Scale);
       if (needInstallment) installment = cleanMoney(rec.Installment);
+      if (needClosing) closingDate = cleanDate(rec.Closing_Date);
+      if (needAmount) amount = Number(rec.Amount) || 0;
       if (needPitch) pitch = pitchFrom(rec, names);
       if (needProducts) products = productsFromRecord(rec);
     } else {
@@ -269,6 +277,8 @@ async function hydrate(raw, outcome) {
   const fields = {
     ownerEmail: email,
     ownerName: name,
+    closingDate,
+    amount,
     products,
     upScale,
     installment,
@@ -278,6 +288,8 @@ async function hydrate(raw, outcome) {
   if (readFailed) {
     if (needOwner) delete fields.ownerEmail;
     if (!name) delete fields.ownerName;
+    if (needClosing) delete fields.closingDate;
+    if (needAmount) delete fields.amount;
     if (needProducts) delete fields.products;
     if (needUpScale) delete fields.upScale;
     if (needInstallment) delete fields.installment;
@@ -303,9 +315,7 @@ async function upsertDeal(raw, source = 'poll') {
     name: raw.Deal_Name || null,
     stage: raw.Stage || null,
     outcome,
-    closingDate: raw.Closing_Date || null,
-    amount: Number(raw.Amount) || 0,
-    ...extra.fields, // products, lostReason, upScale, installment, owner — only what is known
+    ...extra.fields, // closing date, amount, products, lostReason, upScale, installment, owner — only what is known
     contactId: contactId ? String(contactId) : null,
     contactName: (resolved && resolved.name) || (raw.Contact_Name && raw.Contact_Name.name) || null,
     contactPhone: (resolved && resolved.phone) || null,

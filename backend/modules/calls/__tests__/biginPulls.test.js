@@ -87,6 +87,7 @@ test('full, deals: fixes what drifted, adds what is missing, not deals without a
   rows = [
     { id: 'same', Modified_Time: T(5), Stage: 'New', Amount: 5, ...C },
     { id: 'drifted', Modified_Time: T(4), Stage: 'Won', Amount: 5, ...C },
+    { id: 'noDate', Modified_Time: T(4), Stage: 'Won', Amount: 5, Closing_Date: '2026-07-09', ...C },
     { id: 'missing', Modified_Time: T(3), ...C },
     { id: 'nobody', Modified_Time: T(2) },
   ];
@@ -94,10 +95,11 @@ test('full, deals: fixes what drifted, adds what is missing, not deals without a
     lean([
       { zohoId: 'same', modifiedTime: new Date(T(5)), stage: 'New', amount: 5 },
       { zohoId: 'drifted', modifiedTime: new Date(T(4)), stage: 'New', amount: 5 },
+      { zohoId: 'noDate', modifiedTime: new Date(T(4)), stage: 'Won', amount: 5, closingDate: null },
     ]);
   await scheduler.syncDealsNow({ full: true });
-  assert.deepEqual(written, ['missing', 'drifted']);
-  assert.deepEqual(pitchRows, [4], 'pitches are checked on the list already read');
+  assert.deepEqual(written, ['missing', 'noDate', 'drifted']);
+  assert.deepEqual(pitchRows, [5], 'pitches are checked on the list already read');
 });
 
 test('full, tasks: an older task kept only in the history is compared by content', async () => {
