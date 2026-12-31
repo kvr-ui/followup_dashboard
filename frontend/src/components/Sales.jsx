@@ -8,6 +8,7 @@ import { localIso } from '../pitchStats';
 import { RepBars, SalesColumns } from './SalesChart';
 import LoadScope from './ui/LoadScope';
 import LeadLink from './LeadLink';
+import CopyButton from './CopyButton';
 import FilterBar from './ui/FilterBar';
 import DataTable from './ui/DataTable';
 import Section from './ui/Section';
@@ -254,6 +255,7 @@ export default function Sales({ isAdmin }) {
                     <tr>
                       <th>Closed</th>
                       <th>Lead</th>
+                      <th>Phone</th>
                       <th>Course</th>
                       {isAdmin && <th>Salesperson</th>}
                       <th className="num">Sale value</th>
@@ -266,6 +268,16 @@ export default function Sales({ isAdmin }) {
                         <td className="deals-lead">
                           <LeadLink phoneKey={rowPhoneKey(r, r.contactPhone)}>{r.contactName || r.dealName || '—'}</LeadLink>
                         </td>
+                        <td>
+                          {r.contactPhone || r.phoneKey ? (
+                            <span className="deals-phone">
+                              {r.contactPhone || r.phoneKey}
+                              <CopyButton text={r.contactPhone || r.phoneKey} />
+                            </span>
+                          ) : (
+                            <span className="subtle">—</span>
+                          )}
+                        </td>
                         <td className="subtle">{r.products.join(', ') || r.dealName || '—'}</td>
                         {isAdmin && <td>{r.ownerName || r.ownerEmail || 'Unassigned'}</td>}
                         <td className="num">
@@ -276,7 +288,7 @@ export default function Sales({ isAdmin }) {
                   </tbody>
                   <tfoot>
                     <tr>
-                      <td colSpan={isAdmin ? 4 : 3}>Total</td>
+                      <td colSpan={isAdmin ? 5 : 4}>Total</td>
                       <td className="num">{formatRupeesWhole(total.value)}</td>
                     </tr>
                   </tfoot>
