@@ -40,7 +40,7 @@ Three access levels appear below, copied from the router that enforces each one:
   - `GET /api/tasks/:id` — One follow-up with its full history: notes, status changes, WhatsApp log, and the acquisition block.
   - `PATCH /api/tasks/:id/status` — Move a follow-up along. Writes locally, then pushes to Bigin/Zoho.
   - `POST /api/tasks/:id/notes` — Add a note. Mirrored into Zoho as a note on the contact when a zohoId exists.
-  - `POST /api/tasks/:id/whatsapp` — Send a WATI template to this lead's phone and log the send.
+  - `POST /api/tasks/:id/whatsapp` — Send a WhatsApp template to this lead's phone and log the send.
 - [Leads](#leads)
   - `GET /api/leads-list` — One row per lead, filtered, sorted and paged server-side.
   - `GET /api/lead-profile/:phoneKey` — Everything about one lead: tasks, forms, deals, calls, VSL watch time, timeline.
@@ -99,7 +99,7 @@ Three access levels appear below, copied from the router that enforces each one:
   - `POST /api/bigin/sync` — The Sync Bigin button: bring in follow-ups, leads, deals and calls changed in Bigin, now.
   - `POST /api/bigin/sync/full` — Full Bigin sync: read every deal, lead and follow-up and 30 days of calls, and fix what differs.
   - `GET /api/bigin/sync` — Whether a Bigin sync is running, how the last one ended, and how old the data is.
-  - `GET /api/wati/templates` — Approved WATI template names, for the WhatsApp composer in the task drawer.
+  - `GET /api/wati/templates` — Approved WhatsApp templates of the provider in use (WHATSAPP_PROVIDER: WATI or the FOCAS CRM), for the composer in the task drawer.
   - `GET /api/users` — All dashboard users, oldest first. Password hashes are never returned.
   - `POST /api/users` — Create a sales or admin user.
   - `DELETE /api/users/:id` — Remove a user.
@@ -461,13 +461,14 @@ Served by `backend/controllers/taskController.js`.
 
 ### `POST /api/tasks/:id/whatsapp`
 
-**Any logged-in user.** Send a WATI template to this lead's phone and log the send.
+**Any logged-in user.** Send a WhatsApp template to this lead's phone and log the send.
 
 **Request body (JSON)**
 
 | Name | Type | Description |
 | --- | --- | --- |
 | `template` | string | Template name from GET /api/wati/templates. |
+| `language` | string | Optional. The template's language, when its name exists in several (FOCAS CRM only). |
 | `parameters` | array | Optional `[{ name, value }]` placeholders. |
 
 **Request**
@@ -476,7 +477,7 @@ Served by `backend/controllers/taskController.js`.
 curl -X POST 'http://localhost:3000/api/tasks/:id/whatsapp' \
   -H 'Authorization: Bearer <YOUR_TOKEN>' \
   -H 'Content-Type: application/json' \
-  -d '{"template":"…","parameters":[]}'
+  -d '{"template":"…","language":"…","parameters":[]}'
 ```
 
 ```js
@@ -504,8 +505,8 @@ const json = await res.json();
 
 | Status | Message |
 | --- | --- |
-| `400` | template is required / This lead has no phone number / WATI not configured |
-| `502` | WATI rejected the send — the attempt is still logged on the task |
+| `400` | template is required / This lead has no phone number / the WhatsApp provider is not configured |
+| `502` | The WhatsApp provider rejected the send — the attempt is still logged on the task |
 
 Served by `backend/controllers/taskController.js`.
 
@@ -3492,7 +3493,7 @@ Served by `backend/modules/ads/controllers/webLeadController.js`.
 
 ## WhatsApp, users & health
 
-The remaining surfaces: WATI templates, user administration, and the liveness probe.
+The remaining surfaces: WhatsApp templates, user administration, and the liveness probe.
 
 ### `POST /api/bigin/sync`
 
@@ -3616,9 +3617,9 @@ Served by `backend/routes/biginSync.js`.
 
 ### `GET /api/wati/templates`
 
-**Any logged-in user.** Approved WATI template names, for the WhatsApp composer in the task drawer.
+**Any logged-in user.** Approved WhatsApp templates of the provider in use (WHATSAPP_PROVIDER: WATI or the FOCAS CRM), for the composer in the task drawer.
 
-> Always 200. `configured: false` with an `error` string is how "WATI is not set up" is reported — the composer says so instead of failing.
+> Always 200. `configured: false` with an `error` string is how "WhatsApp is not set up" is reported — the composer says so instead of failing.
 
 **Request**
 
@@ -3645,7 +3646,9 @@ const json = await res.json();
   "templates": [
     {
       "name": "followup_reminder",
-      "parameters": [
+      "category": "UTILITY",
+      "language": "en",
+      "params": [
         "name",
         "date"
       ]

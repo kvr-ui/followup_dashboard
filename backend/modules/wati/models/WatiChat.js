@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 
-// One lead's WATI chat history, normalised — one document per phone key.
+// One lead's WhatsApp chat history, normalised — one document per phone key. From
+// WATI, the FOCAS CRM, or both (see WHATSAPP_PROVIDER); the name is historical.
 //
 // Written only by services/watiSync (the scheduler and the backfill script).
 // Read by the Rep Lifecycle tab to see what a lead did on WhatsApp before the
@@ -21,6 +22,7 @@ const itemSchema = new mongoose.Schema(
     text: String,
     name: String, // template or flow name
     state: String, // flow: started | ended | expired
+    source: String, // wacrm for the FOCAS CRM; unset = WATI
     topic: String, // WATI topic on a chat-opened event, e.g. "General Enquiry"
   },
   { _id: false }

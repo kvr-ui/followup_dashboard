@@ -1,4 +1,5 @@
-// Copies each lead's WATI chat into wati_chats, so the Rep Lifecycle tab can read
+// Copies each lead's WhatsApp chat (from the provider in use, WATI or the FOCAS
+// CRM) into wati_chats, so the Rep Lifecycle tab can read
 // 800 chats without 800 live API calls.
 //
 // WHO GETS SYNCED, AND HOW OFTEN
@@ -16,6 +17,10 @@
 const Contact = require('../../leads/models/Contact');
 const WatiChat = require('../models/WatiChat');
 const wati = require('../../../services/wati');
+const wacrm = require('../../../services/wacrm');
+const whatsapp = require('../../../services/whatsapp');
+const { normaliseChat } = require('./wacrmNormalise');
+const { mergeItems } = require('./mergeItems');
 const { normaliseItems } = require('./watiNormalise');
 const { isRealPhoneKey } = require('../../../utils/phone');
 const { WATI_SYNC_MIN } = require('../../../config/env');
@@ -33,9 +38,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const isRateLimit = (err) => err && (err.status === 429 || /too many|rate/i.test(err.message));
 
-/** Fetch one phone's chat (newest pages first) and store it. */
-async function syncPhone(phoneKey) {
-  const cutoff = Date.now() - HISTORY_DAYS * DAY;
+async function fetchWati(phoneKey, cutoff) {
   const raw = [];
   for (let page = 1; page <= MAX_PAGES; page += 1) {
     const { items, hasMore } = await wati.getMessages(phoneKey, page, PAGE_SIZE);
@@ -45,7 +48,20 @@ async function syncPhone(phoneKey) {
     if (!hasMore || !items.length || (oldestAt && oldestAt < cutoff)) break;
     await sleep(DELAY_MS);
   }
-  const items = normaliseItems(raw).filter((i) => i.at.getTime() >= cutoff);
+  return normaliseItems(raw);
+}
+
+async function fetchWacrm(phoneKey, cutoff) {
+  return normaliseChat(await wacrm.getChat(phoneKey, { since: cutoff, maxPages: MAX_PAGES }));
+}
+
+/** Fetch one phone's chat and store it, keeping what the other provider saved. */
+async function syncPhone(phoneKey) {
+  const cutoff = Date.now() - HISTORY_DAYS * DAY;
+  const fetch = whatsapp.provider === 'wacrm' ? fetchWacrm : fetchWati;
+  const fetched = (await fetch(phoneKey, cutoff)).filter((i) => i.at.getTime() >= cutoff);
+  const saved = await WatiChat.findOne({ phoneKey }, { items: 1 }).lean();
+  const items = mergeItems((saved && saved.items) || [], fetched, whatsapp.provider);
   await WatiChat.updateOne(
     { phoneKey },
     {
@@ -58,7 +74,7 @@ async function syncPhone(phoneKey) {
     },
     { upsert: true }
   );
-  return items.length;
+  return fetched.length;
 }
 
 const usableKeys = (c) =>
@@ -123,7 +139,7 @@ let running = false;
 
 /** The scheduler job. */
 async function syncRecent() {
-  if (!wati.isConfigured() || running) return null;
+  if (!whatsapp.isConfigured() || running) return null;
   running = true;
   try {
     const keys = await dueKeys();

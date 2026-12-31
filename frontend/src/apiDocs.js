@@ -180,16 +180,17 @@ export const GROUPS = [
         method: 'POST',
         path: '/api/tasks/:id/whatsapp',
         auth: USER,
-        summary: "Send a WATI template to this lead's phone and log the send.",
+        summary: "Send a WhatsApp template to this lead's phone and log the send.",
         source: 'backend/controllers/taskController.js',
         body: [
           ['template', 'string', 'Template name from GET /api/wati/templates.'],
+          ['language', 'string', 'Optional. The template\'s language, when its name exists in several (FOCAS CRM only).'],
           ['parameters', 'array', 'Optional `[{ name, value }]` placeholders.'],
         ],
         response: { success: true, data: '…full task detail…' },
         errors: [
-          ['400', 'template is required / This lead has no phone number / WATI not configured'],
-          ['502', 'WATI rejected the send — the attempt is still logged on the task'],
+          ['400', 'template is required / This lead has no phone number / the WhatsApp provider is not configured'],
+          ['502', 'The WhatsApp provider rejected the send — the attempt is still logged on the task'],
         ],
       },
     ],
@@ -1689,7 +1690,7 @@ export const GROUPS = [
   {
     id: 'misc',
     title: 'WhatsApp, users & health',
-    blurb: 'The remaining surfaces: WATI templates, user administration, and the liveness probe.',
+    blurb: 'The remaining surfaces: WhatsApp templates, user administration, and the liveness probe.',
     endpoints: [
       {
         method: 'POST',
@@ -1734,15 +1735,15 @@ export const GROUPS = [
         method: 'GET',
         path: '/api/wati/templates',
         auth: USER,
-        summary: 'Approved WATI template names, for the WhatsApp composer in the task drawer.',
+        summary: 'Approved WhatsApp templates of the provider in use (WHATSAPP_PROVIDER: WATI or the FOCAS CRM), for the composer in the task drawer.',
         source: 'backend/controllers/watiController.js',
         note:
-          'Always 200. `configured: false` with an `error` string is how "WATI is not set up" is ' +
+          'Always 200. `configured: false` with an `error` string is how "WhatsApp is not set up" is ' +
           'reported — the composer says so instead of failing.',
         response: {
           success: true,
           configured: true,
-          templates: [{ name: 'followup_reminder', parameters: ['name', 'date'] }],
+          templates: [{ name: 'followup_reminder', category: 'UTILITY', language: 'en', params: ['name', 'date'] }],
           error: null,
         },
       },

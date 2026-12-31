@@ -5,6 +5,9 @@ import Section from './ui/Section';
 
 const STATUS_OPTIONS = ['Not Started', 'In Progress', 'Completed'];
 
+// A template can exist in several languages under one name.
+const templateKey = (t) => `${t.name}|${t.language}`;
+
 /** A stored Task body is one task object or an array of them; the first is the task. */
 export function taskBody(task) {
   const body = task?.body;
@@ -27,7 +30,7 @@ export default function TaskActions({ task, zohoSync = true, onChanged }) {
   const [note, setNote] = useState('');
   const [syncMsg, setSyncMsg] = useState('');
 
-  // WhatsApp (WATI)
+  // WhatsApp, through WATI or the FOCAS CRM (WHATSAPP_PROVIDER on the server)
   const [templates, setTemplates] = useState([]);
   const [waConfigured, setWaConfigured] = useState(true);
   const [waTemplate, setWaTemplate] = useState('');
@@ -45,10 +48,10 @@ export default function TaskActions({ task, zohoSync = true, onChanged }) {
       .catch(() => setWaConfigured(false));
   }, []);
 
-  function selectTemplate(name) {
-    setWaTemplate(name);
+  function selectTemplate(key) {
+    setWaTemplate(key);
     setWaMsg('');
-    const t = templates.find((x) => x.name === name);
+    const t = templates.find((x) => templateKey(x) === key);
     const init = {};
     (t?.params || []).forEach((p) => {
       if (p === 'name') init[p] = body.Who_Id?.name || '';
@@ -62,11 +65,11 @@ export default function TaskActions({ task, zohoSync = true, onChanged }) {
     setWaBusy(true);
     setWaMsg('');
     try {
-      const t = templates.find((x) => x.name === waTemplate);
+      const t = templates.find((x) => templateKey(x) === waTemplate);
       const parameters = (t?.params || []).map((p) => ({ name: p, value: waParams[p] || '' }));
       await api(`/api/tasks/${encodeURIComponent(id)}/whatsapp`, {
         method: 'POST',
-        body: { template: waTemplate, parameters },
+        body: { template: t.name, language: t.language, parameters },
       });
       setWaMsg('✓ WhatsApp sent');
     } catch (err) {
@@ -175,7 +178,7 @@ export default function TaskActions({ task, zohoSync = true, onChanged }) {
         </form>
       </Section>
 
-      {/* WhatsApp (WATI) */}
+      {/* WhatsApp */}
       {waConfigured && (
         <Section title="Send WhatsApp">
           {!contact.phone && <div className="hint wa-msg">This lead has no phone number.</div>}
@@ -188,7 +191,7 @@ export default function TaskActions({ task, zohoSync = true, onChanged }) {
             <select value={waTemplate} onChange={(e) => selectTemplate(e.target.value)}>
               <option value="">Choose a template…</option>
               {templates.map((t) => (
-                <option key={t.name} value={t.name}>
+                <option key={templateKey(t)} value={templateKey(t)}>
                   {t.name}
                   {t.params.length ? ` — ${t.params.join(', ')}` : ''}
                 </option>
@@ -196,7 +199,7 @@ export default function TaskActions({ task, zohoSync = true, onChanged }) {
             </select>
 
             {waTemplate &&
-              (templates.find((t) => t.name === waTemplate)?.params || []).map((p) => (
+              (templates.find((t) => templateKey(t) === waTemplate)?.params || []).map((p) => (
                 <label key={p} className="wa-param">
                   {p}
                   <input

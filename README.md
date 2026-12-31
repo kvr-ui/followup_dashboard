@@ -10,7 +10,8 @@ What it does:
   them as a follow-up board, funnel, sources and analytics.
 - Syncs **TeleCMI** call recordings, transcribes them (**ElevenLabs** Scribe) and
   grades the sales calls (**Sarvam**).
-- Syncs **WATI** WhatsApp chats for the Rep Lifecycle tab.
+- Sends WhatsApp templates and syncs WhatsApp chats for the Rep Lifecycle tab, through
+  **WATI** or our own **FOCAS CRM** (`WHATSAPP_PROVIDER`, see below).
 - Owns **public lead capture** (`POST /api/leads/web`) and **Meta Ads sync**, and
   sends CRM funnel stages back to Meta through the **Conversions API**. These used to
   live in a separate, now-retired service, `focas-crm` (see
@@ -172,7 +173,7 @@ running two prod replicas would duplicate the paid API calls and the sends.
 | Transcribe pending calls (ElevenLabs) | same | every `TRANSCRIBE_POLL_MINUTES` | `CALL_JOBS_ENABLED` |
 | Grade transcribed calls (Sarvam) | same | every `GRADE_POLL_MINUTES` | `CALL_JOBS_ENABLED` |
 | Pipeline audit | same | every `PIPELINE_AUDIT_MINUTES` | `CALL_JOBS_ENABLED` |
-| WATI chat sync | same | every `WATI_SYNC_MIN` | `CALL_JOBS_ENABLED` |
+| WhatsApp chat sync | same | every `WATI_SYNC_MIN` | `CALL_JOBS_ENABLED` |
 | Nightly Bigin re-sync (last 48 h) | same | 02:00 IST (`NIGHTLY_BIGIN_HOUR_IST`) | `CALL_JOBS_ENABLED` |
 | Nightly prune of contacts deleted in Bigin | same | 03:00 IST (`NIGHTLY_CONTACT_PRUNE_HOUR_IST`) | `CALL_JOBS_ENABLED` |
 | Nightly re-read of open Bigin deals (missing / changed only) | same | 04:00 IST (`NIGHTLY_OPEN_DEALS_HOUR_IST`) | `CALL_JOBS_ENABLED` |
@@ -194,7 +195,7 @@ Summary:
 | Core | `PORT`, `MONGO_URI`, `JWT_SECRET`, `ADMIN_NAME` / `ADMIN_USERNAME` / `ADMIN_PASSWORD` / `ADMIN_EMAIL` |
 | Job switches | `CALL_JOBS_ENABLED`, `TASK_JOBS_ENABLED` (set `false` on beta and usually locally) |
 | Google sign-in (optional) | `GOOGLE_CLIENT_ID`, `GOOGLE_ALLOWED_DOMAIN` |
-| WhatsApp / WATI | `WATI_API_URL`, `WATI_TOKEN`, `WATI_SYNC_MIN` |
+| WhatsApp | `WHATSAPP_PROVIDER` (`wati` default, or `wacrm`), `WATI_API_URL`, `WATI_TOKEN`, `WACRM_API_URL`, `WACRM_API_KEY`, `WATI_SYNC_MIN` (either provider) |
 | Zoho / Bigin | `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET`, `ZOHO_REFRESH_TOKEN`, `ZOHO_ACCOUNTS_URL`, `ZOHO_API_URL`, `ZOHO_MODULE`, `BIGIN_CALL_POLL_MINUTES` |
 | TeleCMI | `TELECMI_APP_ID`, `TELECMI_SECRET`, `TELECMI_AGENTS`, `TELECMI_USER_PASSWORD`, `TELECMI_MIN_DURATION_SEC` |
 | Transcription / grading | `ELEVENLABS_API_KEY`, `ELEVENLABS_MODEL`, `TRANSCRIBE_SCOPE`, `SARVAM_API_KEY`, `SARVAM_MODEL`, `SARVAM_TOKEN_ALLOWANCE`, `GRADE_MAX_ATTEMPTS` |
@@ -330,6 +331,18 @@ must match their Google account.
   `GET /webhook`. Read it before exposing anything new.
 - **Phone keys:** call/deal `phoneKey` is the last 10 digits; WATI numbers carry a
   `91` prefix. Normalise before joining.
+
+## Switching WhatsApp from WATI to the FOCAS CRM
+
+1. Deploy the CRM version that has `GET /api/v1/templates` and
+   `GET /api/v1/conversations/{id}/chatbot-runs`.
+2. In the CRM workspace of the number to send from, create an API key with
+   `messages:send`, `messages:read`, `contacts:read` and `conversations:read`.
+3. Set `WHATSAPP_PROVIDER=wacrm`, `WACRM_API_URL` and `WACRM_API_KEY`, and restart.
+4. Send yourself one template from a test task.
+5. Run `backfillWatiChats.js --force` once. Saved WATI chats are kept.
+
+To go back, set `WHATSAPP_PROVIDER=wati` and restart.
 
 ## Tests and scripts
 

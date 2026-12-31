@@ -53,6 +53,8 @@ module.exports = {
   SARVAM_MODEL: str('SARVAM_MODEL', 'sarvam-105b'),
   ELEVENLABS_MODEL: str('ELEVENLABS_MODEL', 'scribe_v2'),
 
+  // Who carries our WhatsApp messages: wati | wacrm (services/whatsapp.js).
+  WHATSAPP_PROVIDER: str('WHATSAPP_PROVIDER', 'wati').trim().toLowerCase(),
   WATI_SYNC_MIN: num('WATI_SYNC_MIN', 30),
 
   // How long the ads attribution indexes (campaign / adset / ad names) are kept.

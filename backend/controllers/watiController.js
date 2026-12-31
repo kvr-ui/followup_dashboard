@@ -1,10 +1,10 @@
-const wati = require('../services/wati');
+const whatsapp = require('../services/whatsapp');
 
 async function getTemplates(req, res) {
-  const result = await wati.getTemplates();
+  const result = await whatsapp.getTemplates();
   res.json({
     success: true,
-    configured: wati.isConfigured(),
+    configured: whatsapp.isConfigured(),
     templates: result.templates || [],
     error: result.error || null,
   });

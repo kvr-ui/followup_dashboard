@@ -1,6 +1,6 @@
 const Task = require('../models/Task');
 const zoho = require('../services/zoho');
-const wati = require('../services/wati');
+const whatsapp = require('../services/whatsapp');
 const { buildAcquisition } = require('../modules/ads/services/acquisitionView');
 const { buildVslBlock } = require('../modules/vsl/services/vslView');
 const { peekPhoneWatchMap } = require('../modules/vsl/services/watchIndex');
@@ -295,13 +295,13 @@ async function addNote(req, res) {
   }
 }
 
-// Send a WhatsApp template to this lead's phone via WATI, and log it.
+// Send a WhatsApp template to this lead's phone, and log it.
 async function sendWhatsapp(req, res) {
   try {
     const doc = await loadAccessible(req, res);
     if (!doc) return;
 
-    const { template, parameters } = req.body || {};
+    const { template, parameters, language } = req.body || {};
     if (!template) {
       return res.status(400).json({ success: false, message: 'template is required' });
     }
@@ -311,7 +311,8 @@ async function sendWhatsapp(req, res) {
       return res.status(400).json({ success: false, message: 'This lead has no phone number' });
     }
 
-    const result = await wati.sendTemplate(phone, template, parameters || []);
+    const result = await whatsapp.sendTemplate(phone, template, parameters || [], { language });
+    const notConfigured = `${whatsapp.label} not configured`;
 
     doc.whatsappLog.push({
       template,
@@ -319,7 +320,7 @@ async function sendWhatsapp(req, res) {
       sentBy: req.user.username,
       sentAt: new Date(),
       ok: Boolean(result.ok),
-      error: result.ok ? null : result.error || (result.skipped ? 'WATI not configured' : 'Failed'),
+      error: result.ok ? null : result.error || (result.skipped ? notConfigured : 'Failed'),
     });
     await doc.save();
 
@@ -328,7 +329,7 @@ async function sendWhatsapp(req, res) {
     if (!result.ok) {
       return res.status(result.skipped ? 400 : 502).json({
         success: false,
-        message: result.error || 'WATI not configured',
+        message: result.error || notConfigured,
         data,
       });
     }
